@@ -467,4 +467,32 @@ mod tests {
         ppu.write_reg(6, 0x00, &mut cart);
         assert_eq!(ppu.read_reg(7, &mut cart), 0x2A);
     }
+
+    #[test]
+    fn nametable_reads_are_buffered() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(6, 0x20, &mut cart);
+        ppu.write_reg(6, 0x00, &mut cart);
+        ppu.write_reg(7, 0x42, &mut cart);
+        ppu.write_reg(6, 0x20, &mut cart);
+        ppu.write_reg(6, 0x00, &mut cart);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0x42);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0);
+    }
+
+    #[test]
+    fn vblank_requests_nmi_and_status_read_clears_it() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(0, 0x80, &mut cart);
+        ppu.scanline = 241;
+        ppu.dot = 0;
+        ppu.advance(2, &mut cart);
+        assert!(ppu.take_nmi());
+        assert!(!ppu.take_nmi());
+        assert_eq!(ppu.read_reg(2, &mut cart) & 0x80, 0x80);
+        assert_eq!(ppu.read_reg(2, &mut cart) & 0x80, 0);
+    }
 }

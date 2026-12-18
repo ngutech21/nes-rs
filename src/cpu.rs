@@ -1,4 +1,21 @@
 use crate::bus::Bus;
+use std::error::Error;
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CpuError {
+    UnsupportedOpcode(u8),
+}
+
+impl fmt::Display for CpuError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedOpcode(opcode) => write!(f, "unsupported opcode 0x{opcode:02X}"),
+        }
+    }
+}
+
+impl Error for CpuError {}
 
 pub const CARRY: u8 = 0x01;
 pub const ZERO: u8 = 0x02;
@@ -238,20 +255,21 @@ impl Cpu {
         result
     }
 
-    pub fn step(&mut self, bus: &mut Bus) -> u32 {
+    pub fn step(&mut self, bus: &mut Bus) -> Result<u32, CpuError> {
         if self.nmi_pending {
             self.nmi_pending = false;
             let cycles = self.interrupt(bus, 0xFFFA, false);
             self.cycles = self.cycles.wrapping_add(cycles as u64);
-            return cycles;
+            return Ok(cycles);
         }
         if self.irq_pending && !self.flag(INTERRUPT) {
             self.irq_pending = false;
             let cycles = self.interrupt(bus, 0xFFFE, false);
             self.cycles = self.cycles.wrapping_add(cycles as u64);
-            return cycles;
+            return Ok(cycles);
         }
 
+        let opcode_pc = self.pc;
         let opcode = self.fetch(bus);
         let cycles = match opcode {
             0x69 => { let (v, c) = self.read_operand(bus, Mode::Immediate); self.adc(v); 2 + c as u32 }
@@ -290,7 +308,7 @@ impl Cpu {
             0x41 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.a ^= v; self.set_zn(self.a); 6 }
             0x51 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.a ^= v; self.set_zn(self.a); 5 }
 
-            0xE9 | 0xEB => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.sbc(v); 2 }
+            0xE9 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.sbc(v); 2 }
             0xE5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.sbc(v); 3 }
             0xF5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.sbc(v); 4 }
             0xED => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.sbc(v); 4 }
@@ -430,15 +448,36 @@ impl Cpu {
             0xD8 => { self.set_flag(DECIMAL, false); 2 }
             0xF8 => { self.set_flag(DECIMAL, true); 2 }
             0xEA => 2,
-            _ => 2, // Undocumented opcodes are outside the initial compatibility target.
+            _ => {
+                self.pc = opcode_pc;
+                return Err(CpuError::UnsupportedOpcode(opcode));
+            }
         };
         self.cycles = self.cycles.wrapping_add(cycles as u64);
-        cycles
+        Ok(cycles)
     }
 }
 
 impl Default for Cpu {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_opcodes_are_errors() {
+        for opcode in [0x02, 0xEB] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            bus.write(0x0200, opcode);
+            assert_eq!(cpu.step(&mut bus), Err(CpuError::UnsupportedOpcode(opcode)));
+            assert_eq!(cpu.pc, 0x0200);
+            assert_eq!(cpu.cycles, 0);
+        }
     }
 }

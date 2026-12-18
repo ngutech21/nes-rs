@@ -28,7 +28,7 @@ impl std::ops::BitOr for Buttons {
 pub struct Input {
     buttons: [Buttons; 2],
     shift: [u8; 2],
-    bit: usize,
+    bit: [usize; 2],
     strobe: bool,
 }
 
@@ -37,7 +37,7 @@ impl Input {
         Self {
             buttons: [Buttons::default(); 2],
             shift: [0; 2],
-            bit: 8,
+            bit: [8; 2],
             strobe: false,
         }
     }
@@ -56,29 +56,27 @@ impl Input {
         if value && !self.strobe {
             for (index, buttons) in self.buttons.iter().enumerate() {
                 self.shift[index] = buttons.0;
+                self.bit[index] = 0;
             }
-            self.bit = 0;
         }
         self.strobe = value;
     }
 
     pub fn read(&mut self) -> u8 {
+        self.read_player(0)
+    }
+
+    pub(crate) fn read_player(&mut self, player: usize) -> u8 {
         if self.strobe {
             return 0x40;
         }
-        let mut result = 0x40;
-        for player in 0..2 {
-            let bit = if self.bit < 8 {
-                (self.shift[player] >> self.bit) & 1
-            } else {
-                1
-            };
-            if player == 0 {
-                result |= bit;
-            }
-        }
-        self.bit = (self.bit + 1).min(9);
-        result
+        let bit = if self.bit[player] < 8 {
+            (self.shift[player] >> self.bit[player]) & 1
+        } else {
+            1
+        };
+        self.bit[player] = (self.bit[player] + 1).min(9);
+        0x40 | bit
     }
 }
 
@@ -100,5 +98,18 @@ mod tests {
         input.write_strobe(false);
         let bits: Vec<u8> = (0..8).map(|_| input.read() & 1).collect();
         assert_eq!(bits, vec![1, 0, 0, 1, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn controllers_have_independent_shift_positions() {
+        let mut input = Input::new();
+        input.set_buttons(0, Buttons::A);
+        input.set_buttons(1, Buttons::B);
+        input.write_strobe(true);
+        input.write_strobe(false);
+        assert_eq!(input.read() & 1, 1);
+        assert_eq!(input.read_player(1) & 1, 0);
+        assert_eq!(input.read_player(1) & 1, 1);
+        assert_eq!(input.read() & 1, 0);
     }
 }

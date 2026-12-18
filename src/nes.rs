@@ -1,6 +1,6 @@
 use crate::bus::Bus;
 use crate::cartridge::{Cartridge, CartridgeError};
-use crate::cpu::Cpu;
+use crate::cpu::{Cpu, CpuError};
 use crate::input::Buttons;
 use crate::ppu::Frame;
 
@@ -36,8 +36,8 @@ impl Nes {
         self.cpu.reset(&mut self.bus);
     }
 
-    pub fn step(&mut self) -> u32 {
-        let cycles = self.cpu.step(&mut self.bus);
+    pub fn step(&mut self) -> Result<u32, CpuError> {
+        let cycles = self.cpu.step(&mut self.bus)?;
         let total = cycles + self.bus.take_dma_cycles();
         self.bus.clock(total);
         if self.bus.ppu.take_nmi() {
@@ -46,17 +46,17 @@ impl Nes {
         if self.bus.apu.take_irq() {
             self.cpu.request_irq();
         }
-        total
+        Ok(total)
     }
 
-    pub fn run_frame(&mut self) -> Frame {
+    pub fn run_frame(&mut self) -> Result<Frame, CpuError> {
         while !self.bus.ppu.frame_ready() {
-            self.step();
+            self.step()?;
         }
-        self.bus.ppu.take_frame().expect("frame was ready")
+        Ok(self.bus.ppu.take_frame().expect("frame was ready"))
     }
 
-    pub fn run_frames(&mut self, count: usize) -> Vec<Frame> {
+    pub fn run_frames(&mut self, count: usize) -> Result<Vec<Frame>, CpuError> {
         (0..count).map(|_| self.run_frame()).collect()
     }
 
@@ -76,5 +76,18 @@ impl Nes {
 impl Default for Nes {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_returns_cpu_errors() {
+        let mut nes = Nes::new();
+        nes.cpu.pc = 0x0200;
+        nes.bus.write(0x0200, 0x02);
+        assert_eq!(nes.step(), Err(CpuError::UnsupportedOpcode(0x02)));
     }
 }

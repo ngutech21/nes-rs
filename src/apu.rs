@@ -84,3 +84,28 @@ impl Default for Apu {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_reports_enabled_channels_and_clears_frame_irq() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4015, 0x15);
+        assert_eq!(apu.read_status() & 0x1F, 0x15);
+        apu.write_reg(0x4017, 0x00);
+        apu.clock(29_780);
+        assert_eq!(apu.read_status() & 0x40, 0x40);
+        assert_eq!(apu.read_status() & 0x40, 0);
+    }
+
+    #[test]
+    fn frame_irq_is_pending_only_until_taken() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4017, 0);
+        apu.clock(29_780);
+        assert!(apu.take_irq());
+        assert!(!apu.take_irq());
+    }
+}

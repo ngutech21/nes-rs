@@ -13,7 +13,7 @@ cargo run --example verify -- roms/nestest.nes
 cargo run --release --example test_rom -- roms/01-implied.nes
 ```
 
-`verify` prints result bytes `$02` and `$03` (zero means success). `test_rom` exits 0 for a pass, 1 for a failure, and 2 for a timeout. The full Blargg multi-test builds checked here use mapper 1, and `all_instrs.nes` also requires undocumented opcodes, so they are intentionally not included.
+`verify` prints result bytes `$02` and `$03` (zero means success) when execution completes. Strict stepping rejects undocumented opcodes; the bundled `nestest.nes` and `01-implied.nes` runs currently reach such opcodes (`0x04` at `$C6BD` and `0x1A` at `$03A0`, respectively), so their verification examples report an error instead of a final result. `test_rom` exits 0 for a pass, 1 for a failure, and 2 for a timeout. The full Blargg multi-test builds checked here use mapper 1, and `all_instrs.nes` also requires undocumented opcodes, so they are intentionally not included.
 
 Source files:
 - https://github.com/christopherpow/nes-test-roms/blob/master/other/nestest.nes

@@ -2,7 +2,7 @@ use nes_rs::Nes;
 use std::env;
 use std::fs;
 
-fn main() {
+fn main() -> Result<(), nes_rs::cpu::CpuError> {
     let args: Vec<String> = env::args().collect();
     let rom = fs::read(&args[1]).expect("read ROM");
     let mut nes = Nes::from_rom(&rom).expect("load ROM");
@@ -23,7 +23,8 @@ fn main() {
                 println!("slot {slots} at {instruction}: A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X} op={:02X}", nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp, opcode);
             }
         }
-        nes.step();
+        nes.step()?;
         if nes.read_memory(0x6000) != 0x80 && nes.read_memory(0x6001) == 0xDE { break; }
     }
+    Ok(())
 }

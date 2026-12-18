@@ -35,7 +35,13 @@ fn main() -> ExitCode {
         }
     };
     for index in 0..frames {
-        let frame = nes.run_frame();
+        let frame = match nes.run_frame() {
+            Ok(frame) => frame,
+            Err(error) => {
+                eprintln!("could not run frame {index}: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
         println!("frame {index}: {}x{} hash={:016x}", frame.width, frame.height, frame.hash);
     }
     ExitCode::SUCCESS

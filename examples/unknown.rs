@@ -14,7 +14,7 @@ fn official(opcode: u8) -> bool {
         0xE0|0xE1|0xE4|0xE5|0xE6|0xE8|0xE9|0xEA|0xEC|0xED|0xEE|0xF0|0xF1|0xF5|0xF6|0xF8|0xF9|0xFD|0xFE)
 }
 
-fn main() {
+fn main() -> Result<(), nes_rs::cpu::CpuError> {
     let args: Vec<String> = env::args().collect();
     let rom = fs::read(&args[1]).expect("read ROM");
     let mut nes = Nes::from_rom(&rom).expect("load ROM");
@@ -23,10 +23,11 @@ fn main() {
         let opcode = nes.read_memory(pc);
         if !official(opcode) {
             println!("undocumented at {instruction}: pc={pc:04X} op={opcode:02X} A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X}", nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp);
-            return;
+            return Ok(());
         }
-        nes.step();
+        nes.step()?;
         if nes.read_memory(0x6000) != 0x80 && nes.read_memory(0x6001) == 0xDE { break; }
     }
     println!("no undocumented opcode executed");
+    Ok(())
 }

@@ -2,11 +2,11 @@ use nes_rs::Nes;
 use std::env;
 use std::fs;
 
-fn main() {
+fn main() -> Result<(), nes_rs::cpu::CpuError> {
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {
         eprintln!("usage: cargo run --example verify -- <rom.nes>");
-        return;
+        return Ok(());
     }
     let rom = fs::read(&args[1]).expect("read ROM");
     let mut nes = Nes::from_rom(&rom).expect("load ROM");
@@ -16,9 +16,10 @@ fn main() {
         if instruction % 1000 == 0 {
             println!("instruction {instruction}: pc={:04X} a={:02X} x={:02X} y={:02X} p={:02X} sp={:02X}", nes.cpu.pc, nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp);
         }
-        nes.step();
+        nes.step()?;
     }
     let result02 = nes.read_memory(2);
     let result03 = nes.read_memory(3);
     println!("final: pc={:04X} result02={:02X} result03={:02X} cycles={}", nes.cpu.pc, result02, result03, nes.cpu.cycles);
+    Ok(())
 }

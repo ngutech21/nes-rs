@@ -39,7 +39,8 @@ impl Bus {
                 self.ppu.read_reg(reg, &mut self.cartridge)
             }
             0x4015 => self.apu.read_status(),
-            0x4016 | 0x4017 => self.input.read(),
+            0x4016 => self.input.read_player(0),
+            0x4017 => self.input.read_player(1),
             0x6000..=0x7FFF => self.cartridge.prg_ram_read(addr),
             0x8000..=0xFFFF => self.cartridge.prg_read(addr),
             _ => 0,
@@ -107,5 +108,14 @@ mod tests {
         bus.write(0x4014, 0x01);
         assert_eq!(bus.ppu.read_oam(0), 0x77);
         assert_eq!(bus.take_dma_cycles(), 513);
+    }
+
+    #[test]
+    fn controller_two_is_read_from_4017() {
+        let mut bus = Bus::new();
+        bus.input.set_buttons(1, crate::input::Buttons::A);
+        bus.write(0x4016, 1);
+        bus.write(0x4016, 0);
+        assert_eq!(bus.read(0x4017) & 1, 1);
     }
 }
