@@ -26,6 +26,8 @@ pub const UNUSED: u8 = 0x20;
 pub const OVERFLOW: u8 = 0x40;
 pub const NEGATIVE: u8 = 0x80;
 
+pub(crate) const RESET_CYCLES: u32 = 7;
+
 #[derive(Clone, Copy)]
 enum Mode {
     Immediate,
@@ -72,7 +74,7 @@ impl Cpu {
         self.pc = Self::read16(bus, 0xFFFC);
         self.nmi_pending = false;
         self.irq_pending = false;
-        self.cycles = 0;
+        self.cycles = RESET_CYCLES as u64;
     }
 
     pub fn request_nmi(&mut self) {
@@ -533,6 +535,79 @@ mod tests {
                 "opcode {opcode:02X} should not take an extra cycle without a page crossing"
             );
         }
+    }
+
+    #[test]
+    fn reset_charges_seven_cycles() {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.reset(&mut bus);
+        assert_eq!(cpu.cycles, 7);
+    }
+
+    #[test]
+    fn arithmetic_updates_flags() {
+        let mut cpu = Cpu::new();
+        cpu.a = 0x7F;
+        cpu.status = 0;
+        cpu.adc(1);
+        assert_eq!(cpu.a, 0x80);
+        assert!(cpu.flag(OVERFLOW));
+        assert!(cpu.flag(NEGATIVE));
+        assert!(!cpu.flag(CARRY));
+
+        cpu.a = 0;
+        cpu.status = CARRY;
+        cpu.sbc(1);
+        assert_eq!(cpu.a, 0xFF);
+        assert!(!cpu.flag(CARRY));
+        assert!(cpu.flag(NEGATIVE));
+
+        cpu.a = 0;
+        cpu.status = 0;
+        cpu.adc(0);
+        assert!(cpu.flag(ZERO));
+    }
+
+    #[test]
+    fn interrupts_push_state_and_honor_irq_mask() {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.status = UNUSED;
+        cpu.request_nmi();
+        assert_eq!(cpu.step(&mut bus), Ok(7));
+        assert_eq!(cpu.pc, 0);
+        assert_eq!(cpu.sp, 0xFA);
+        assert_eq!(bus.ram[0x01FD], 0x02);
+        assert_eq!(bus.ram[0x01FC], 0x00);
+        assert_eq!(bus.ram[0x01FB] & BREAK, 0);
+
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        bus.write(0x0200, 0xEA);
+        cpu.request_irq();
+        assert_eq!(cpu.step(&mut bus), Ok(2));
+        assert_eq!(cpu.pc, 0x0201);
+        assert!(cpu.irq_pending);
+        cpu.status &= !INTERRUPT;
+        assert_eq!(cpu.step(&mut bus), Ok(7));
+        assert_eq!(cpu.pc, 0);
+    }
+
+    #[test]
+    fn indirect_jmp_wraps_page_boundary() {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0300;
+        bus.write(0x0300, 0x6C);
+        bus.write(0x0301, 0xFF);
+        bus.write(0x0302, 0x02);
+        bus.write(0x02FF, 0x34);
+        bus.write(0x0200, 0x12);
+        assert_eq!(cpu.step(&mut bus), Ok(5));
+        assert_eq!(cpu.pc, 0x1234);
     }
 
     #[test]

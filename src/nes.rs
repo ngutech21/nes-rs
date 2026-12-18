@@ -1,6 +1,6 @@
 use crate::bus::Bus;
 use crate::cartridge::{Cartridge, CartridgeError};
-use crate::cpu::{Cpu, CpuError};
+use crate::cpu::{Cpu, CpuError, RESET_CYCLES};
 use crate::input::Buttons;
 use crate::ppu::Frame;
 
@@ -34,6 +34,7 @@ impl Nes {
     pub fn reset(&mut self) {
         self.bus.reset();
         self.cpu.reset(&mut self.bus);
+        self.bus.clock(RESET_CYCLES);
     }
 
     pub fn step(&mut self) -> Result<u32, CpuError> {
