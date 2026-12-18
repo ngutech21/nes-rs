@@ -1,0 +1,42 @@
+use nes_rs::Nes;
+use std::env;
+use std::fs;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 || args.len() > 3 {
+        eprintln!("usage: nes-rs <rom.nes> [frames]");
+        return ExitCode::from(2);
+    }
+    let data = match fs::read(&args[1]) {
+        Ok(data) => data,
+        Err(error) => {
+            eprintln!("could not read {}: {error}", args[1]);
+            return ExitCode::FAILURE;
+        }
+    };
+    let frames = if args.len() == 3 {
+        match args[2].parse::<usize>() {
+            Ok(value) => value,
+            Err(_) => {
+                eprintln!("frames must be a non-negative integer");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        1
+    };
+    let mut nes = match Nes::from_rom(&data) {
+        Ok(nes) => nes,
+        Err(error) => {
+            eprintln!("could not load ROM: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for index in 0..frames {
+        let frame = nes.run_frame();
+        println!("frame {index}: {}x{} hash={:016x}", frame.width, frame.height, frame.hash);
+    }
+    ExitCode::SUCCESS
+}

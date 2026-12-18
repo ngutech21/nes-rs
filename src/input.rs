@@ -1,0 +1,104 @@
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Buttons(pub u8);
+
+impl Buttons {
+    pub const A: Self = Self(1 << 0);
+    pub const B: Self = Self(1 << 1);
+    pub const SELECT: Self = Self(1 << 2);
+    pub const START: Self = Self(1 << 3);
+    pub const UP: Self = Self(1 << 4);
+    pub const DOWN: Self = Self(1 << 5);
+    pub const LEFT: Self = Self(1 << 6);
+    pub const RIGHT: Self = Self(1 << 7);
+
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl std::ops::BitOr for Buttons {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self::Output {
+        Self(self.0 | rhs.0)
+    }
+}
+
+#[derive(Clone)]
+pub struct Input {
+    buttons: [Buttons; 2],
+    shift: [u8; 2],
+    bit: usize,
+    strobe: bool,
+}
+
+impl Input {
+    pub fn new() -> Self {
+        Self {
+            buttons: [Buttons::default(); 2],
+            shift: [0; 2],
+            bit: 8,
+            strobe: false,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn set_buttons(&mut self, player: u8, buttons: Buttons) {
+        if let Some(state) = self.buttons.get_mut(player as usize) {
+            *state = buttons;
+        }
+    }
+
+    pub fn write_strobe(&mut self, value: bool) {
+        if value && !self.strobe {
+            for (index, buttons) in self.buttons.iter().enumerate() {
+                self.shift[index] = buttons.0;
+            }
+            self.bit = 0;
+        }
+        self.strobe = value;
+    }
+
+    pub fn read(&mut self) -> u8 {
+        if self.strobe {
+            return 0x40;
+        }
+        let mut result = 0x40;
+        for player in 0..2 {
+            let bit = if self.bit < 8 {
+                (self.shift[player] >> self.bit) & 1
+            } else {
+                1
+            };
+            if player == 0 {
+                result |= bit;
+            }
+        }
+        self.bit = (self.bit + 1).min(9);
+        result
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shifts_standard_controller_order() {
+        let mut input = Input::new();
+        input.set_buttons(0, Buttons::A | Buttons::START | Buttons::RIGHT);
+        input.write_strobe(true);
+        input.write_strobe(false);
+        let bits: Vec<u8> = (0..8).map(|_| input.read() & 1).collect();
+        assert_eq!(bits, vec![1, 0, 0, 1, 0, 0, 0, 1]);
+    }
+}

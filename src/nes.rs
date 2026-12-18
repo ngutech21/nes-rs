@@ -1,0 +1,80 @@
+use crate::bus::Bus;
+use crate::cartridge::{Cartridge, CartridgeError};
+use crate::cpu::Cpu;
+use crate::input::Buttons;
+use crate::ppu::Frame;
+
+pub struct Nes {
+    pub cpu: Cpu,
+    pub bus: Bus,
+}
+
+impl Nes {
+    pub fn new() -> Self {
+        let mut nes = Self {
+            cpu: Cpu::new(),
+            bus: Bus::new(),
+        };
+        nes.reset();
+        nes
+    }
+
+    pub fn from_rom(data: &[u8]) -> Result<Self, CartridgeError> {
+        let mut nes = Self::new();
+        nes.load_rom(data)?;
+        Ok(nes)
+    }
+
+    pub fn load_rom(&mut self, data: &[u8]) -> Result<(), CartridgeError> {
+        self.bus.cartridge = Cartridge::from_ines(data)?;
+        self.reset();
+        Ok(())
+    }
+
+    pub fn reset(&mut self) {
+        self.bus.reset();
+        self.cpu.reset(&mut self.bus);
+    }
+
+    pub fn step(&mut self) -> u32 {
+        let cycles = self.cpu.step(&mut self.bus);
+        let total = cycles + self.bus.take_dma_cycles();
+        self.bus.clock(total);
+        if self.bus.ppu.take_nmi() {
+            self.cpu.request_nmi();
+        }
+        if self.bus.apu.take_irq() {
+            self.cpu.request_irq();
+        }
+        total
+    }
+
+    pub fn run_frame(&mut self) -> Frame {
+        while !self.bus.ppu.frame_ready() {
+            self.step();
+        }
+        self.bus.ppu.take_frame().expect("frame was ready")
+    }
+
+    pub fn run_frames(&mut self, count: usize) -> Vec<Frame> {
+        (0..count).map(|_| self.run_frame()).collect()
+    }
+
+    pub fn read_memory(&mut self, addr: u16) -> u8 {
+        self.bus.read(addr)
+    }
+
+    pub fn framebuffer(&self) -> &[u8] {
+        self.bus.ppu.framebuffer()
+    }
+
+    pub fn set_controller(&mut self, player: u8, buttons: Buttons) {
+        self.bus.input.set_buttons(player, buttons);
+    }
+}
+
+impl Default for Nes {
+    fn default() -> Self {
+        Self::new()
+    }
+}

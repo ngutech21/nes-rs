@@ -1,0 +1,15 @@
+[package]
+name = "nes-rs"
+version = "0.1.0"
+edition = "2024"
+description = "A deterministic, headless NES emulator core"
+
+[lib]
+name = "nes_rs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nes-rs"
+path = "src/main.rs"
+
+[dependencies]
