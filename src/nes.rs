@@ -41,7 +41,7 @@ impl Nes {
         let cycles = self.cpu.step(&mut self.bus)?;
         let total = cycles + self.bus.take_dma_cycles();
         self.bus.clock(total);
-        if self.bus.ppu.take_nmi() {
+        if self.bus.ppu.take_nmi_for_cpu() {
             self.cpu.request_nmi();
         }
         if self.bus.apu.take_irq() {

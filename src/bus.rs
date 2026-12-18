@@ -67,7 +67,7 @@ impl Bus {
         let base = (page as u16) << 8;
         for index in 0..256 {
             let value = self.read(base.wrapping_add(index));
-            self.ppu.write_oam(index as usize, value);
+            self.ppu.write_reg(4, value, &mut self.cartridge);
         }
         self.dma_cycles = self.dma_cycles.saturating_add(513);
     }
@@ -108,6 +108,18 @@ mod tests {
         bus.write(0x4014, 0x01);
         assert_eq!(bus.ppu.read_oam(0), 0x77);
         assert_eq!(bus.take_dma_cycles(), 513);
+    }
+
+    #[test]
+    fn dma_starts_at_oamaddr_and_wraps() {
+        let mut bus = Bus::new();
+        bus.ppu.write_reg(3, 0xfe, &mut bus.cartridge);
+        bus.ram[0x100] = 0x11;
+        bus.ram[0x101] = 0x22;
+        bus.write(0x4014, 0x01);
+        assert_eq!(bus.ppu.read_oam(0xfe), 0x11);
+        assert_eq!(bus.ppu.read_oam(0xff), 0x22);
+        assert_eq!(bus.ppu.read_oam(0), bus.ram[0x102]);
     }
 
     #[test]

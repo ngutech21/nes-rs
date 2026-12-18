@@ -63,6 +63,16 @@ Keep browser and native adapters outside the core. Avoid introducing traits or a
 - Add sprites, scrolling, priority, and timing edge cases.
 - Use deterministic frame hashes to detect rendering regressions.
 
+#### Next-step plan: PPU correctness
+
+1. **Fix memory mirroring first:** make `$3000–$3EFF` mirror `$2000–$2EFF` in `src/ppu.rs`; add tests for horizontal, vertical, and four-screen mirroring.
+2. **Lock down registers:** add focused tests for `$2007` buffering, palette mirrors, OAM addressing, and vblank/NMI behavior.
+3. **Verify rendering:** add PPU test-ROM and golden-frame coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
+4. **Refine timing last:** address dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions after the above tests pass.
+5. **Verify:** run `cargo test`, PPU compatibility ROMs, and deterministic frame-hash comparisons.
+
+Do not start APU, mapper, undocumented-opcode, or frontend work in this step.
+
 ### 4. Input and Audio
 
 - Implement standard controller state and serial reads.

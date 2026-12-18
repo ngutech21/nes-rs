@@ -34,11 +34,14 @@ pub struct Ppu {
     v: u16,
     t: u16,
     fine_x: u8,
+    render_v: u16,
     write_toggle: bool,
     data_buffer: u8,
     scanline: u16,
     dot: u16,
     nmi_pending: bool,
+    // shortcut: instruction-level NMI defer, use cycle-level polling for dot-accurate timing
+    nmi_delay: bool,
     frame_ready: bool,
     framebuffer: Vec<u8>,
 }
@@ -56,11 +59,13 @@ impl Ppu {
             v: 0,
             t: 0,
             fine_x: 0,
+            render_v: 0,
             write_toggle: false,
             data_buffer: 0,
             scanline: 0,
             dot: 0,
             nmi_pending: false,
+            nmi_delay: false,
             frame_ready: false,
             framebuffer: vec![0; WIDTH * HEIGHT * 3],
         }
@@ -91,7 +96,16 @@ impl Ppu {
     }
 
     pub fn take_nmi(&mut self) -> bool {
+        self.nmi_delay = false;
         std::mem::take(&mut self.nmi_pending)
+    }
+
+    pub(crate) fn take_nmi_for_cpu(&mut self) -> bool {
+        if self.nmi_delay {
+            self.nmi_delay = false;
+            return false;
+        }
+        self.take_nmi()
     }
 
     pub fn take_frame(&mut self) -> Option<Frame> {
@@ -115,8 +129,14 @@ impl Ppu {
         index
     }
 
+    fn palette_read(&self, addr: u16) -> u8 {
+        let value = self.palette[Self::palette_index(addr)] & 0x3F;
+        if self.mask & 0x01 != 0 { value & 0x30 } else { value }
+    }
+
     fn nametable_index(addr: u16, mirroring: Mirroring) -> usize {
-        let offset = (addr - 0x2000) as usize;
+        // $3000-$3EFF mirrors $2000-$2EFF before nametable mirroring is applied.
+        let offset = ((addr - 0x2000) & 0x0FFF) as usize;
         let table = offset >> 10;
         let within = offset & 0x3FF;
         let physical = match mirroring {
@@ -128,22 +148,24 @@ impl Ppu {
     }
 
     fn read_memory(&self, addr: u16, cart: &Cartridge) -> u8 {
-        match addr & 0x3FFF {
+        let addr = addr & 0x3FFF;
+        match addr {
             0x0000..=0x1FFF => cart.chr_read(addr),
             0x2000..=0x3EFF => self.nametables[Self::nametable_index(addr, cart.mirroring())],
-            0x3F00..=0x3FFF => self.palette[Self::palette_index(addr)],
+            0x3F00..=0x3FFF => self.palette_read(addr),
             _ => 0,
         }
     }
 
     fn write_memory(&mut self, addr: u16, value: u8, cart: &mut Cartridge) {
-        match addr & 0x3FFF {
+        let addr = addr & 0x3FFF;
+        match addr {
             0x0000..=0x1FFF => cart.chr_write(addr, value),
             0x2000..=0x3EFF => {
                 let index = Self::nametable_index(addr, cart.mirroring());
                 self.nametables[index] = value;
             }
-            0x3F00..=0x3FFF => self.palette[Self::palette_index(addr)] = value,
+            0x3F00..=0x3FFF => self.palette[Self::palette_index(addr)] = value & 0x3F,
             _ => {}
         }
     }
@@ -161,12 +183,15 @@ impl Ppu {
                 self.write_toggle = false;
                 result
             }
-            4 => self.oam[self.oam_addr as usize],
+            4 => {
+                let value = self.oam[self.oam_addr as usize];
+                if self.oam_addr & 3 == 2 { value & 0xE3 } else { value }
+            }
             7 => {
                 let addr = self.v & 0x3FFF;
                 let result;
                 if addr >= 0x3F00 {
-                    result = self.palette[Self::palette_index(addr)];
+                    result = self.palette_read(addr);
                     self.data_buffer = self.read_memory(addr - 0x1000, cart);
                 } else {
                     result = self.data_buffer;
@@ -182,10 +207,12 @@ impl Ppu {
     pub fn write_reg(&mut self, reg: u8, value: u8, cart: &mut Cartridge) {
         match reg & 7 {
             0 => {
+                let nmi_was_enabled = self.control & 0x80 != 0;
                 self.control = value;
                 self.t = (self.t & !0x0C00) | ((value as u16 & 3) << 10);
-                if value & 0x80 != 0 && self.status & 0x80 != 0 {
+                if !nmi_was_enabled && value & 0x80 != 0 && self.status & 0x80 != 0 {
                     self.nmi_pending = true;
+                    self.nmi_delay = true;
                 }
             }
             1 => self.mask = value,
@@ -258,14 +285,14 @@ impl Ppu {
         self.v = (self.v & !0x7BE0) | (self.t & 0x7BE0);
     }
 
-    fn background_pixel(&self, cart: &Cartridge, x: usize) -> (u8, bool) {
+    fn background_pixel(&self, cart: &Cartridge, x: usize, scroll: u16) -> (u8, bool) {
         if self.mask & 0x08 == 0 || (x < 8 && self.mask & 0x04 == 0) {
-            return (self.palette[0] & 0x3F, false);
+            return (0, false);
         }
-        let coarse_x = (self.v & 0x1F) as usize;
-        let coarse_y = ((self.v >> 5) & 0x1F) as usize;
-        let fine_y = ((self.v >> 12) & 7) as usize;
-        let base_table = (self.v >> 10) & 3;
+        let coarse_x = (scroll & 0x1F) as usize;
+        let coarse_y = ((scroll >> 5) & 0x1F) as usize;
+        let fine_y = ((scroll >> 12) & 7) as usize;
+        let base_table = (scroll >> 10) & 3;
         let pixel = x + self.fine_x as usize;
         let tile_x = coarse_x + pixel / 8;
         let table = base_table ^ (((tile_x / 32) & 1) as u16);
@@ -284,7 +311,7 @@ impl Ppu {
         let bit = 7 - within_x;
         let color = ((low >> bit) & 1) | (((high >> bit) & 1) << 1);
         if color == 0 {
-            (self.palette[0] & 0x3F, false)
+            (0, false)
         } else {
             (((palette_high << 2) | color) as u8, true)
         }
@@ -295,10 +322,13 @@ impl Ppu {
             return;
         }
         let y = self.scanline as usize;
+        // v advances during rendering; keep this scanline's scroll stable.
+        self.render_v = self.v;
+        let scroll = self.render_v;
         let mut bg_colors = [0u8; WIDTH];
         let mut bg_opaque = [false; WIDTH];
         for x in 0..WIDTH {
-            let (color, opaque) = self.background_pixel(cart, x);
+            let (color, opaque) = self.background_pixel(cart, x, scroll);
             bg_colors[x] = color;
             bg_opaque[x] = opaque;
         }
@@ -306,15 +336,17 @@ impl Ppu {
         let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
         let mut selected = [false; 64];
         let mut count = 0;
-        for sprite in 0..64 {
-            let top = self.oam[sprite * 4] as i16 + 1;
-            let line = self.scanline as i16;
-            if line >= top && line < top + height {
-                if count < 8 {
-                    selected[sprite] = true;
-                    count += 1;
-                } else {
-                    self.status |= 0x20;
+        if self.mask & 0x18 != 0 {
+            for sprite in 0..64 {
+                let top = self.oam[sprite * 4] as i16 + 1;
+                let line = self.scanline as i16;
+                if line >= top && line < top + height {
+                    if count < 8 {
+                        selected[sprite] = true;
+                        count += 1;
+                    } else {
+                        self.status |= 0x20;
+                    }
                 }
             }
         }
@@ -364,14 +396,13 @@ impl Ppu {
         }
 
         for x in 0..WIDTH {
-            let mut color = bg_colors[x];
-            if sprite_opaque[x] && (!bg_opaque[x] || !sprite_behind[x]) {
-                color = self.palette[Self::palette_index(0x3F00 | sprite_colors[x] as u16)] & 0x3F;
+            let color = if sprite_opaque[x] && (!bg_opaque[x] || !sprite_behind[x]) {
+                self.palette_read(0x3F00 | sprite_colors[x] as u16)
             } else if bg_opaque[x] {
-                color = self.palette[Self::palette_index(0x3F00 | bg_colors[x] as u16)] & 0x3F;
+                self.palette_read(0x3F00 | bg_colors[x] as u16)
             } else {
-                color = self.palette[0] & 0x3F;
-            }
+                self.palette_read(0x3F00)
+            };
             if sprite_zero[x] && bg_opaque[x] && x < 255 && self.mask & 0x18 == 0x18 {
                 self.status |= 0x40;
             }
@@ -382,14 +413,24 @@ impl Ppu {
     }
 
     fn tick(&mut self, cart: &mut Cartridge) {
-        if self.scanline < HEIGHT as u16 && self.dot == 0 {
+        let rendering = self.mask & 0x18 != 0;
+        let visible = self.scanline < HEIGHT as u16;
+        let pre_render = self.scanline == 261;
+        if visible && self.dot == 0 {
             self.render_scanline(cart);
         }
-        if self.scanline < HEIGHT as u16 && self.dot == 256 && self.mask & 0x18 != 0 {
-            self.increment_y();
-        }
-        if self.scanline < HEIGHT as u16 && self.dot == 257 && self.mask & 0x18 != 0 {
-            self.copy_horizontal();
+        if rendering && (visible || pre_render) {
+            if self.dot >= 8 && self.dot <= 256 && self.dot % 8 == 0
+                || self.dot == 328 || self.dot == 336
+            {
+                self.increment_x();
+            }
+            if self.dot == 256 {
+                self.increment_y();
+            }
+            if self.dot == 257 {
+                self.copy_horizontal();
+            }
         }
         if self.scanline == 241 && self.dot == 1 {
             self.status |= 0x80;
@@ -398,11 +439,11 @@ impl Ppu {
                 self.nmi_pending = true;
             }
         }
-        if self.scanline == 261 {
+        if pre_render {
             if self.dot == 1 {
                 self.status &= !0xE0;
             }
-            if (280..=304).contains(&self.dot) && self.mask & 0x18 != 0 {
+            if (280..=304).contains(&self.dot) && rendering {
                 self.copy_vertical();
             }
         }
@@ -442,6 +483,210 @@ fn hash(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
 
+    fn cartridge(mirroring: Mirroring) -> Cartridge {
+        let flags = match mirroring {
+            Mirroring::Horizontal => 0,
+            Mirroring::Vertical => 1,
+            Mirroring::FourScreen => 8,
+        };
+        let mut rom = vec![0; 16 + 0x4000];
+        rom[0..4].copy_from_slice(b"NES\x1A");
+        rom[4] = 1;
+        rom[6] = flags;
+        Cartridge::from_ines(&rom).unwrap()
+    }
+
+    fn write_vram(ppu: &mut Ppu, cart: &mut Cartridge, addr: u16, value: u8) {
+        ppu.write_reg(6, (addr >> 8) as u8, cart);
+        ppu.write_reg(6, addr as u8, cart);
+        ppu.write_reg(7, value, cart);
+    }
+
+    fn read_vram(ppu: &mut Ppu, cart: &mut Cartridge, addr: u16) -> u8 {
+        ppu.write_reg(6, (addr >> 8) as u8, cart);
+        ppu.write_reg(6, addr as u8, cart);
+        if addr & 0x3fff >= 0x3f00 {
+            ppu.read_reg(7, cart)
+        } else {
+            ppu.read_reg(7, cart);
+            ppu.read_reg(7, cart)
+        }
+    }
+
+    fn pixel(ppu: &Ppu, x: usize, y: usize) -> [u8; 3] {
+        let offset = (y * WIDTH + x) * 3;
+        ppu.framebuffer[offset..offset + 3].try_into().unwrap()
+    }
+
+    fn render_line(ppu: &mut Ppu, cart: &mut Cartridge, line: u16) {
+        ppu.scanline = line;
+        ppu.dot = 0;
+        ppu.render_scanline(cart);
+    }
+
+    #[test]
+    fn background_and_sprite_priority_render_pixels() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        cart.chr_write(0x10, 0x80);
+        cart.chr_write(0x18, 0x00);
+        cart.chr_write(0x20, 0x80);
+        cart.chr_write(0x28, 0x80);
+        write_vram(&mut ppu, &mut cart, 0x2000, 1);
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0x0f);
+        write_vram(&mut ppu, &mut cart, 0x3f01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3f13, 0x31);
+        ppu.write_reg(1, 0x1e, &mut cart);
+        ppu.write_oam(0, 0);
+        ppu.write_oam(1, 2);
+        ppu.write_oam(2, 0);
+        ppu.write_oam(3, 0);
+        ppu.v = 0;
+        ppu.t = 0;
+        ppu.fine_x = 0;
+        render_line(&mut ppu, &mut cart, 1);
+        assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x31]);
+        assert_eq!(ppu.status & 0x40, 0x40);
+        ppu.write_oam(2, 0x20);
+        render_line(&mut ppu, &mut cart, 1);
+        assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x21]);
+    }
+
+    #[test]
+    fn scrolling_crosses_nametable_and_wraps_vertically() {
+        let mut ppu = Ppu::new();
+        let mut cart = cartridge(Mirroring::FourScreen);
+        cart.chr_write(0x10, 0xff);
+        cart.chr_write(0x28, 0xff);
+        for tile in 0..32 {
+            write_vram(&mut ppu, &mut cart, 0x2000 + tile, 1);
+            write_vram(&mut ppu, &mut cart, 0x2400 + tile, 2);
+        }
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0x0f);
+        write_vram(&mut ppu, &mut cart, 0x3f01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3f02, 0x22);
+        ppu.write_reg(1, 0x0e, &mut cart);
+        ppu.read_reg(2, &mut cart);
+        ppu.write_reg(0, 0, &mut cart);
+        ppu.write_reg(5, 4, &mut cart);
+        ppu.write_reg(5, 0, &mut cart);
+        ppu.v = 4;
+        ppu.t = 4;
+        ppu.fine_x = 4;
+        render_line(&mut ppu, &mut cart, 0);
+        assert_eq!(pixel(&ppu, 0, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 3, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 4, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 219, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 220, 0), PALETTE[0x22]);
+        assert_eq!(pixel(&ppu, 251, 0), PALETTE[0x22]);
+        assert_eq!(pixel(&ppu, 252, 0), PALETTE[0x22]);
+
+        ppu.v = 0x7000 | (29 << 5);
+        ppu.t = ppu.v;
+        ppu.increment_y();
+        assert_eq!((ppu.v >> 5) & 0x1f, 0);
+        assert_ne!(ppu.v & 0x0800, 0);
+    }
+
+    #[test]
+    fn sprite_overflow_is_reported_after_eight_sprites() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(1, 0x18, &mut cart);
+        for sprite in 0..9 {
+            ppu.write_oam(sprite * 4, 0);
+            ppu.write_oam(sprite * 4 + 1, 0);
+            ppu.write_oam(sprite * 4 + 3, (sprite * 8) as u8);
+        }
+        render_line(&mut ppu, &mut cart, 1);
+        assert_eq!(ppu.status & 0x20, 0x20);
+    }
+
+    #[test]
+    fn loopy_scroll_increments_and_copies() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.v = 31;
+        ppu.increment_x();
+        assert_eq!(ppu.v, 0x0400);
+        ppu.v = 0x7000 | (29 << 5);
+        ppu.increment_y();
+        assert_eq!(ppu.v & 0x7000, 0);
+        assert_eq!((ppu.v >> 5) & 0x1f, 0);
+        assert_ne!(ppu.v & 0x0800, 0);
+
+        ppu.mask = 0x08;
+        ppu.scanline = 261;
+        ppu.dot = 256;
+        ppu.v = 0x1234;
+        ppu.t = 0x4321;
+        ppu.advance(2, &mut cart);
+        assert_eq!(ppu.v & 0x041f, ppu.t & 0x041f);
+        ppu.dot = 280;
+        ppu.advance(1, &mut cart);
+        assert_eq!(ppu.v & 0x7be0, ppu.t & 0x7be0);
+    }
+
+    #[test]
+    fn golden_frame_has_expected_pixels_and_hash() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        cart.chr_write(0x10, 0x80);
+        write_vram(&mut ppu, &mut cart, 0x2000, 1);
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0x0f);
+        write_vram(&mut ppu, &mut cart, 0x3f01, 0x21);
+        ppu.write_reg(1, 0x0e, &mut cart);
+        ppu.v = 0;
+        ppu.t = 0;
+        ppu.fine_x = 0;
+        ppu.advance(341 * 262, &mut cart);
+        let frame = ppu.take_frame().unwrap();
+        assert_eq!(pixel(&ppu, 0, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 1, 0), PALETTE[0x0f]);
+        assert_eq!(frame.hash, 15117354486653184983);
+    }
+
+    #[test]
+    fn golden_frame_covers_sprites_scrolling_priority_and_overflow() {
+        let mut ppu = Ppu::new();
+        let mut cart = cartridge(Mirroring::FourScreen);
+        for row in 0u16..8 {
+            cart.chr_write(0x10 + row, 0x80);
+            cart.chr_write(0x18 + row, 0);
+            cart.chr_write(0x20 + row, 0);
+            cart.chr_write(0x28 + row, 0x80);
+        }
+        for tile in 0..32 {
+            write_vram(&mut ppu, &mut cart, 0x2000 + tile, 1);
+            write_vram(&mut ppu, &mut cart, 0x2400 + tile, 2);
+        }
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0x0f);
+        write_vram(&mut ppu, &mut cart, 0x3f01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3f02, 0x22);
+        write_vram(&mut ppu, &mut cart, 0x3f12, 0x31);
+        for sprite in 0..64 {
+            ppu.write_oam(sprite * 4, 0xFF);
+        }
+        for sprite in 0..9 {
+            ppu.write_oam(sprite * 4, 0);
+            ppu.write_oam(sprite * 4 + 1, 2);
+            ppu.write_oam(sprite * 4 + 2, if sprite == 0 { 0x20 } else { 0 });
+            ppu.write_oam(sprite * 4 + 3, if sprite == 0 { 4 } else { (sprite * 8) as u8 });
+        }
+        ppu.write_reg(1, 0x1e, &mut cart);
+        ppu.v = 4;
+        ppu.t = 4;
+        ppu.fine_x = 4;
+        ppu.advance(241 * 341 + 2, &mut cart);
+        let frame = ppu.take_frame().unwrap();
+        assert_eq!(pixel(&ppu, 4, 1), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 8, 1), PALETTE[0x31]);
+        assert_eq!(pixel(&ppu, 220, 1), PALETTE[0x22]);
+        assert_eq!(ppu.status & 0x60, 0x60);
+        assert_eq!(frame.hash, 615042197557498277);
+    }
+
     #[test]
     fn frame_hash_is_deterministic() {
         let mut ppu = Ppu::new();
@@ -457,6 +702,56 @@ mod tests {
     }
 
     #[test]
+    fn nametable_mirroring_modes_and_3000_mirror() {
+        for mirroring in [Mirroring::Horizontal, Mirroring::Vertical, Mirroring::FourScreen] {
+            let mut ppu = Ppu::new();
+            let mut cart = cartridge(mirroring);
+            write_vram(&mut ppu, &mut cart, 0x2000, 0x10);
+            write_vram(&mut ppu, &mut cart, 0x2400, 0x20);
+            write_vram(&mut ppu, &mut cart, 0x2800, 0x30);
+            write_vram(&mut ppu, &mut cart, 0x2c00, 0x40);
+            match mirroring {
+                Mirroring::Horizontal => {
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2000), 0x20);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2400), 0x20);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2800), 0x40);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2c00), 0x40);
+                }
+                Mirroring::Vertical => {
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2000), 0x30);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2800), 0x30);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2400), 0x40);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2c00), 0x40);
+                }
+                Mirroring::FourScreen => {
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2000), 0x10);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2400), 0x20);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2800), 0x30);
+                    assert_eq!(read_vram(&mut ppu, &mut cart, 0x2c00), 0x40);
+                }
+            }
+            write_vram(&mut ppu, &mut cart, 0x3000, 0x55);
+            assert_eq!(read_vram(&mut ppu, &mut cart, 0x2000), 0x55);
+            write_vram(&mut ppu, &mut cart, 0x3eff, 0x66);
+            assert_eq!(read_vram(&mut ppu, &mut cart, 0x2eff), 0x66);
+        }
+    }
+
+    #[test]
+    fn nametable_3000_mirror_covers_whole_range() {
+        for mirroring in [Mirroring::Horizontal, Mirroring::Vertical, Mirroring::FourScreen] {
+            let mut ppu = Ppu::new();
+            let mut cart = cartridge(mirroring);
+            for offset in 0..=0x0EFFu16 {
+                let value = (offset % 0xF1) as u8;
+                ppu.write_memory(0x3000 + offset, value, &mut cart);
+                assert_eq!(ppu.read_memory(0x2000 + offset, &cart), value);
+                assert_eq!(ppu.read_memory(0x3000 + offset, &cart), value);
+            }
+        }
+    }
+
+    #[test]
     fn palette_reads_are_not_buffered() {
         let mut ppu = Ppu::new();
         let mut cart = Cartridge::empty();
@@ -466,6 +761,58 @@ mod tests {
         ppu.write_reg(6, 0x3F, &mut cart);
         ppu.write_reg(6, 0x00, &mut cart);
         assert_eq!(ppu.read_reg(7, &mut cart), 0x2A);
+    }
+
+    #[test]
+    fn palette_mirrors_and_buffered_underlay() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0xff);
+        write_vram(&mut ppu, &mut cart, 0x3f10, 0x12);
+        write_vram(&mut ppu, &mut cart, 0x3f20, 0x23);
+        assert_eq!(read_vram(&mut ppu, &mut cart, 0x3f00), 0x23);
+        assert_eq!(read_vram(&mut ppu, &mut cart, 0x3f10), 0x23);
+        assert_eq!(read_vram(&mut ppu, &mut cart, 0x3f20), 0x23);
+        assert_eq!(read_vram(&mut ppu, &mut cart, 0x3fe0), 0x23);
+
+        write_vram(&mut ppu, &mut cart, 0x2f00, 0x66);
+        ppu.write_reg(6, 0x3f, &mut cart);
+        ppu.write_reg(6, 0x00, &mut cart);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0x23);
+        ppu.write_reg(6, 0x20, &mut cart);
+        ppu.write_reg(6, 0x00, &mut cart);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0x66);
+    }
+
+    #[test]
+    fn oamdata_uses_and_wraps_oamaddr() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(3, 0xff, &mut cart);
+        ppu.write_reg(4, 0x11, &mut cart);
+        ppu.write_reg(4, 0x22, &mut cart);
+        assert_eq!(ppu.read_oam(0xff), 0x11);
+        assert_eq!(ppu.read_oam(0), 0x22);
+        ppu.write_reg(3, 0xff, &mut cart);
+        assert_eq!(ppu.read_reg(4, &mut cart), 0x11);
+        assert_eq!(ppu.read_reg(4, &mut cart), 0x11);
+        ppu.write_reg(4, 0x33, &mut cart);
+        assert_eq!(ppu.read_oam(0xff), 0x33);
+        assert_eq!(ppu.read_oam(0), 0x22);
+    }
+
+    #[test]
+    fn oam_attribute_reads_mask_unused_bits() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(3, 2, &mut cart);
+        ppu.write_reg(4, 0xFF, &mut cart);
+        ppu.write_reg(3, 2, &mut cart);
+        assert_eq!(ppu.read_reg(4, &mut cart), 0xE3);
+        ppu.write_reg(3, 1, &mut cart);
+        ppu.write_reg(4, 0xFF, &mut cart);
+        ppu.write_reg(3, 1, &mut cart);
+        assert_eq!(ppu.read_reg(4, &mut cart), 0xFF);
     }
 
     #[test]
@@ -480,6 +827,36 @@ mod tests {
         assert_eq!(ppu.read_reg(7, &mut cart), 0);
         assert_eq!(ppu.read_reg(7, &mut cart), 0x42);
         assert_eq!(ppu.read_reg(7, &mut cart), 0);
+    }
+
+    #[test]
+    fn vram_reads_honor_increment_mode() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        write_vram(&mut ppu, &mut cart, 0x2000, 0x42);
+        write_vram(&mut ppu, &mut cart, 0x2020, 0x24);
+        ppu.write_reg(0, 0x04, &mut cart);
+        ppu.write_reg(6, 0x20, &mut cart);
+        ppu.write_reg(6, 0x00, &mut cart);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0x42);
+        assert_eq!(ppu.read_reg(7, &mut cart), 0x24);
+    }
+
+    #[test]
+    fn nmi_enable_edge_is_deferred_one_step() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.status = 0x80;
+        ppu.write_reg(0, 0x80, &mut cart);
+        assert!(!ppu.take_nmi_for_cpu());
+        assert!(ppu.take_nmi_for_cpu());
+        ppu.write_reg(0, 0x80, &mut cart);
+        assert!(!ppu.take_nmi_for_cpu());
+        ppu.write_reg(0, 0x00, &mut cart);
+        ppu.write_reg(0, 0x80, &mut cart);
+        assert!(!ppu.take_nmi_for_cpu());
+        assert!(ppu.take_nmi_for_cpu());
     }
 
     #[test]
