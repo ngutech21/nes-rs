@@ -285,46 +285,46 @@ impl Cpu {
             0x25 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.a &= v; self.set_zn(self.a); 3 }
             0x35 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.a &= v; self.set_zn(self.a); 4 }
             0x2D => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.a &= v; self.set_zn(self.a); 4 }
-            0x3D => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.a &= v; self.set_zn(self.a); 4 }
-            0x39 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.a &= v; self.set_zn(self.a); 4 }
+            0x3D => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.a &= v; self.set_zn(self.a); 4 + c as u32 }
+            0x39 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.a &= v; self.set_zn(self.a); 4 + c as u32 }
             0x21 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.a &= v; self.set_zn(self.a); 6 }
-            0x31 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.a &= v; self.set_zn(self.a); 5 }
+            0x31 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.a &= v; self.set_zn(self.a); 5 + c as u32 }
 
             0x09 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.a |= v; self.set_zn(self.a); 2 }
             0x05 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.a |= v; self.set_zn(self.a); 3 }
             0x15 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.a |= v; self.set_zn(self.a); 4 }
             0x0D => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.a |= v; self.set_zn(self.a); 4 }
-            0x1D => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.a |= v; self.set_zn(self.a); 4 }
-            0x19 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.a |= v; self.set_zn(self.a); 4 }
+            0x1D => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.a |= v; self.set_zn(self.a); 4 + c as u32 }
+            0x19 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.a |= v; self.set_zn(self.a); 4 + c as u32 }
             0x01 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.a |= v; self.set_zn(self.a); 6 }
-            0x11 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.a |= v; self.set_zn(self.a); 5 }
+            0x11 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.a |= v; self.set_zn(self.a); 5 + c as u32 }
 
             0x49 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.a ^= v; self.set_zn(self.a); 2 }
             0x45 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.a ^= v; self.set_zn(self.a); 3 }
             0x55 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.a ^= v; self.set_zn(self.a); 4 }
             0x4D => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.a ^= v; self.set_zn(self.a); 4 }
-            0x5D => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.a ^= v; self.set_zn(self.a); 4 }
-            0x59 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.a ^= v; self.set_zn(self.a); 4 }
+            0x5D => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.a ^= v; self.set_zn(self.a); 4 + c as u32 }
+            0x59 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.a ^= v; self.set_zn(self.a); 4 + c as u32 }
             0x41 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.a ^= v; self.set_zn(self.a); 6 }
-            0x51 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.a ^= v; self.set_zn(self.a); 5 }
+            0x51 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.a ^= v; self.set_zn(self.a); 5 + c as u32 }
 
             0xE9 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.sbc(v); 2 }
             0xE5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.sbc(v); 3 }
             0xF5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.sbc(v); 4 }
             0xED => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.sbc(v); 4 }
-            0xFD => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.sbc(v); 4 }
-            0xF9 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.sbc(v); 4 }
+            0xFD => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.sbc(v); 4 + c as u32 }
+            0xF9 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.sbc(v); 4 + c as u32 }
             0xE1 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.sbc(v); 6 }
-            0xF1 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.sbc(v); 5 }
+            0xF1 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.sbc(v); 5 + c as u32 }
 
             0xC9 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.compare(self.a, v); 2 }
             0xC5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.compare(self.a, v); 3 }
             0xD5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.compare(self.a, v); 4 }
             0xCD => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.compare(self.a, v); 4 }
-            0xDD => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.compare(self.a, v); 4 }
-            0xD9 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.compare(self.a, v); 4 }
+            0xDD => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.compare(self.a, v); 4 + c as u32 }
+            0xD9 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.compare(self.a, v); 4 + c as u32 }
             0xC1 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.compare(self.a, v); 6 }
-            0xD1 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.compare(self.a, v); 5 }
+            0xD1 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.compare(self.a, v); 5 + c as u32 }
             0xE0 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.compare(self.x, v); 2 }
             0xE4 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.compare(self.x, v); 3 }
             0xEC => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.compare(self.x, v); 4 }
@@ -336,20 +336,20 @@ impl Cpu {
             0xA5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.a = v; self.set_zn(v); 3 }
             0xB5 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.a = v; self.set_zn(v); 4 }
             0xAD => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.a = v; self.set_zn(v); 4 }
-            0xBD => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.a = v; self.set_zn(v); 4 }
-            0xB9 => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.a = v; self.set_zn(v); 4 }
+            0xBD => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.a = v; self.set_zn(v); 4 + c as u32 }
+            0xB9 => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.a = v; self.set_zn(v); 4 + c as u32 }
             0xA1 => { let (v, _) = self.read_operand(bus, Mode::IndirectX); self.a = v; self.set_zn(v); 6 }
-            0xB1 => { let (v, _) = self.read_operand(bus, Mode::IndirectY); self.a = v; self.set_zn(v); 5 }
+            0xB1 => { let (v, c) = self.read_operand(bus, Mode::IndirectY); self.a = v; self.set_zn(v); 5 + c as u32 }
             0xA2 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.x = v; self.set_zn(v); 2 }
             0xA6 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.x = v; self.set_zn(v); 3 }
             0xB6 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageY); self.x = v; self.set_zn(v); 4 }
             0xAE => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.x = v; self.set_zn(v); 4 }
-            0xBE => { let (v, _) = self.read_operand(bus, Mode::AbsoluteY); self.x = v; self.set_zn(v); 4 }
+            0xBE => { let (v, c) = self.read_operand(bus, Mode::AbsoluteY); self.x = v; self.set_zn(v); 4 + c as u32 }
             0xA0 => { let (v, _) = self.read_operand(bus, Mode::Immediate); self.y = v; self.set_zn(v); 2 }
             0xA4 => { let (v, _) = self.read_operand(bus, Mode::ZeroPage); self.y = v; self.set_zn(v); 3 }
             0xB4 => { let (v, _) = self.read_operand(bus, Mode::ZeroPageX); self.y = v; self.set_zn(v); 4 }
             0xAC => { let (v, _) = self.read_operand(bus, Mode::Absolute); self.y = v; self.set_zn(v); 4 }
-            0xBC => { let (v, _) = self.read_operand(bus, Mode::AbsoluteX); self.y = v; self.set_zn(v); 4 }
+            0xBC => { let (v, c) = self.read_operand(bus, Mode::AbsoluteX); self.y = v; self.set_zn(v); 4 + c as u32 }
 
             0x85 => { self.write_operand(bus, Mode::ZeroPage, self.a); 3 }
             0x95 => { self.write_operand(bus, Mode::ZeroPageX, self.a); 4 }
@@ -467,6 +467,73 @@ impl Default for Cpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const INDEXED_READ_CASES: &[(u8, bool, u32)] = &[
+        (0x7D, false, 4), // ADC absolute,X
+        (0x79, false, 4), // ADC absolute,Y
+        (0x71, true, 5),  // ADC (indirect),Y
+        (0x3D, false, 4), // AND absolute,X
+        (0x39, false, 4), // AND absolute,Y
+        (0x31, true, 5),  // AND (indirect),Y
+        (0x1D, false, 4), // ORA absolute,X
+        (0x19, false, 4), // ORA absolute,Y
+        (0x11, true, 5),  // ORA (indirect),Y
+        (0x5D, false, 4), // EOR absolute,X
+        (0x59, false, 4), // EOR absolute,Y
+        (0x51, true, 5),  // EOR (indirect),Y
+        (0xFD, false, 4), // SBC absolute,X
+        (0xF9, false, 4), // SBC absolute,Y
+        (0xF1, true, 5),  // SBC (indirect),Y
+        (0xDD, false, 4), // CMP absolute,X
+        (0xD9, false, 4), // CMP absolute,Y
+        (0xD1, true, 5),  // CMP (indirect),Y
+        (0xBD, false, 4), // LDA absolute,X
+        (0xB9, false, 4), // LDA absolute,Y
+        (0xB1, true, 5),  // LDA (indirect),Y
+        (0xBE, false, 4), // LDX absolute,Y
+        (0xBC, false, 4), // LDY absolute,X
+    ];
+
+    fn indexed_read_cycles(opcode: u8, indirect_y: bool, base: u16) -> u32 {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.x = 1;
+        cpu.y = 1;
+        bus.write(0x0200, opcode);
+        if indirect_y {
+            bus.write(0x0201, 0x20);
+            bus.write(0x20, base as u8);
+            bus.write(0x21, (base >> 8) as u8);
+        } else {
+            bus.write(0x0201, base as u8);
+            bus.write(0x0202, (base >> 8) as u8);
+        }
+        bus.write(base.wrapping_add(1), 0x42);
+        cpu.step(&mut bus).unwrap()
+    }
+
+    #[test]
+    fn indexed_reads_add_page_cross_cycle() {
+        for &(opcode, indirect_y, base_cycles) in INDEXED_READ_CASES {
+            assert_eq!(
+                indexed_read_cycles(opcode, indirect_y, 0x00FF),
+                base_cycles + 1,
+                "opcode {opcode:02X} should take an extra cycle on a page crossing"
+            );
+        }
+    }
+
+    #[test]
+    fn indexed_reads_without_page_cross_keep_base_cycles() {
+        for &(opcode, indirect_y, base_cycles) in INDEXED_READ_CASES {
+            assert_eq!(
+                indexed_read_cycles(opcode, indirect_y, 0x0100),
+                base_cycles,
+                "opcode {opcode:02X} should not take an extra cycle without a page crossing"
+            );
+        }
+    }
 
     #[test]
     fn unsupported_opcodes_are_errors() {
