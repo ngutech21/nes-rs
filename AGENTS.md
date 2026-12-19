@@ -15,6 +15,7 @@
 - Run the headless CLI with `cargo run -- <rom.nes> [frames]`; it defaults to one frame and prints frame dimensions and hash.
 - Diagnostic examples use `cargo run --example <name> -- <rom.nes>`. Use `roms/nestest.nes` and `roms/01-implied.nes` for the CPU checks; see `roms/README.md` for sources and verification commands.
 - Baseline `cargo test` passes, with two existing `src/ppu.rs` warnings: `unused_assignments` and `dead_code`.
+- After completing a task, run `just final-check` to verify formatting, Clippy, and tests.
 
 ## Conventions
 - `PLAN.md` is roadmap/design intent; when it conflicts with code, trust executable code and verify before changing behavior.
