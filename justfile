@@ -16,4 +16,4 @@ test-web: build-web
      cd web/test && node smoke.mjs
 
 run-web: build-web
-     cd web && python3 -m http.server 8080
+     cargo run --bin serve
