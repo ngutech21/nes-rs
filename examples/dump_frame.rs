@@ -9,14 +9,12 @@ fn main() -> ExitCode {
         eprintln!("usage: dump_frame <rom.nes> <out.ppm> [frames]");
         return ExitCode::from(2);
     }
-    let frames = match args.get(3) {
-        Some(value) => match value.parse::<usize>() {
-            Ok(value) => value,
-            Err(_) => {
-                eprintln!("frames must be a non-negative integer");
-                return ExitCode::from(2);
-            }
-        },
+    let frames = match args.get(3).map(|value| value.parse::<usize>()) {
+        Some(Ok(value)) => value,
+        Some(Err(_)) => {
+            eprintln!("frames must be a non-negative integer");
+            return ExitCode::from(2);
+        }
         None => 60,
     };
     let data = match fs::read(&args[1]) {

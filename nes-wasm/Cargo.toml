@@ -13,5 +13,5 @@ nes-core = { path = "../nes-core" }
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "HtmlCanvasElement", "ImageData"] }
 
-[lint]
+[lints]
 workspace = true

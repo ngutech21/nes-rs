@@ -24,7 +24,10 @@ impl Emulator {
         }
     }
 
-    /// Loads an iNES ROM (mapper 0 only). Returns a JS error string on failure.
+    /// Loads an iNES ROM (mapper 0 only).
+    ///
+    /// # Errors
+    /// Returns a JS error string for an invalid header or unsupported mapper.
     pub fn load_rom(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.nes
             .load_rom(bytes)
@@ -32,6 +35,10 @@ impl Emulator {
     }
 
     /// Runs one frame and blits it to the canvas.
+    ///
+    /// # Errors
+    /// Returns a JS error when the frame fails, the canvas has no 2d context,
+    /// or the frame dimensions do not fit an image.
     pub fn render(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
         let frame = self
             .nes
@@ -44,14 +51,14 @@ impl Emulator {
             .map_err(|_| JsValue::from_str("canvas has no 2d context"))?;
         let image = ImageData::new_with_u8_clamped_array_and_sh(
             Clamped(&to_rgba(&frame)),
-            frame.width as u32,
-            frame.height as u32,
+            u32::try_from(frame.width).map_err(|_| JsValue::from_str("frame width too large"))?,
+            u32::try_from(frame.height).map_err(|_| JsValue::from_str("frame height too large"))?,
         )?;
         context.put_image_data(&image, 0.0, 0.0)?;
         Ok(())
     }
 
-    /// Applies a KeyboardEvent `code` to player 1. Unknown codes are ignored.
+    /// Applies a `KeyboardEvent` `code` to player 1. Unknown codes are ignored.
     pub fn press(&mut self, code: &str, pressed: bool) {
         if let Some(bit) = key_bit(code) {
             if pressed {
@@ -70,7 +77,7 @@ impl Default for Emulator {
     }
 }
 
-/// Maps a KeyboardEvent `code` to a controller bit.
+/// Maps a `KeyboardEvent` `code` to a controller bit.
 fn key_bit(code: &str) -> Option<u8> {
     Some(
         match code {
@@ -88,10 +95,16 @@ fn key_bit(code: &str) -> Option<u8> {
     )
 }
 
-/// Expands the RGB24 framebuffer to RGBA for ImageData.
+/// Expands the `RGB24` framebuffer to RGBA for `ImageData`.
 fn to_rgba(frame: &Frame) -> Vec<u8> {
     let mut rgba = vec![0u8; frame.width * frame.height * 4];
-    for (source, destination) in frame.rgb.chunks_exact(3).zip(rgba.chunks_exact_mut(4)) {
+    for (source, destination) in frame
+        .rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(rgba.as_chunks_mut::<4>().0.iter_mut())
+    {
         destination[..3].copy_from_slice(source);
         destination[3] = 255;
     }

@@ -9,5 +9,5 @@ publish = false
 name = "nes_core"
 path = "src/lib.rs"
 
-[lint]
+[lints]
 workspace = true
