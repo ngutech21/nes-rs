@@ -4,7 +4,12 @@ await init();
 
 const canvas = document.getElementById('screen');
 const emulator = new Emulator();
+const led = document.getElementById('led');
+const padBtns = {};
+for (const el of document.querySelectorAll('[data-btn]')) padBtns[el.dataset.btn] = el;
 let running = false;
+let powerOn = true;
+let lastRom = null;
 
 // shortcut: ScriptProcessorNode is deprecated but needs no isolation headers
 // or extra modules; move to AudioWorklet if browsers ever drop it.
@@ -46,18 +51,50 @@ function startAudio() {
 document.getElementById('rom').addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
-  emulator.load_rom(new Uint8Array(await file.arrayBuffer()));
+  lastRom = new Uint8Array(await file.arrayBuffer());
+  document.getElementById('cart-hint').textContent = file.name;
+  emulator.load_rom(lastRom);
+  led.classList.toggle('on', powerOn);
   startAudio();
   audio.ctx.resume();
   if (running) return;
   running = true;
   const loop = () => {
-    emulator.render(canvas);
-    audio.push(emulator.audio_samples());
+    if (powerOn) {
+      // Chrome suspends contexts created without a gesture; resume heals on the first real click
+      if (audio.ctx.state === 'suspended') audio.ctx.resume();
+      emulator.render(canvas);
+      audio.push(emulator.audio_samples());
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 });
+
+document.getElementById('reset').addEventListener('click', () => {
+  if (lastRom) emulator.load_rom(lastRom); // load_rom resets the machine
+});
+
+document.getElementById('power').addEventListener('click', () => {
+  powerOn = !powerOn;
+  led.classList.toggle('on', powerOn && lastRom !== null);
+  if (!powerOn) {
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+});
+
+const PAD_KEYS = {
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  KeyZ: 'a', Space: 'a',
+  KeyX: 'b',
+  Enter: 'start',
+  ShiftLeft: 'select', ShiftRight: 'select',
+};
 
 const PREVENT_DEFAULT = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Space',
@@ -65,9 +102,13 @@ const PREVENT_DEFAULT = new Set([
 
 window.addEventListener('keydown', (event) => {
   if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
+  const btn = PAD_KEYS[event.code];
+  if (btn) padBtns[btn].classList.add('on');
   emulator.press(event.code, true);
 });
 
 window.addEventListener('keyup', (event) => {
+  const btn = PAD_KEYS[event.code];
+  if (btn) padBtns[btn].classList.remove('on');
   emulator.press(event.code, false);
 });
