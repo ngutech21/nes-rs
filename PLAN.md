@@ -48,7 +48,7 @@ Status as of 2026-12-19:
 | 2. CPU | Implementation and official-opcode instruction-ROM validation done |
 | 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
 | 4. Input and Audio | Input done; APU pulse/triangle/noise channels, frame sequencer, and audio-rate sample queue done (DMC deferred) |
-| 5. Compatibility and Persistence | Not started |
+| 5. Compatibility and Persistence | MMC1 (mapper 1) done; save states and undocumented opcodes not started |
 | 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video, audio, input); browser smoke tests done |
 
 ### 1. Core Skeleton and ROM Loading
@@ -89,7 +89,7 @@ Mapper, save-state, undocumented-opcode, and frontend work remain later unless a
 
 ### 5. Compatibility and Persistence
 
-- Add mappers only when needed by target games.
+- Add mappers only when needed by target games. MMC1 (mapper 1) is done for Tetris — see [MMC1_PLAN.md](MMC1_PLAN.md).
 - Add save states if they are needed for debugging or regression testing.
 - Profile performance before optimizing.
 

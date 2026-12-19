@@ -7,7 +7,7 @@
 ## Execution model and compatibility
 - Use `Nes::step()` for instruction-level execution: it runs the CPU, includes OAM DMA cycles, clocks the bus, then forwards pending NMI/IRQ. `Bus::clock` advances the PPU by three dots per CPU cycle and the APU by CPU cycles.
 - `Nes::run_frame()` loops until the PPU signals a frame. `Frame` contains a 256x240 RGB framebuffer and deterministic hash; do not bypass `Nes` when changing timing or interrupt behavior.
-- `Bus` handles RAM/PPU-register mirroring and `0x4014` OAM DMA (513 cycles). `Cartridge` currently accepts iNES mapper 0/NROM only; other mappers are rejected, and undocumented opcodes are outside the compatibility target.
+- `Bus` handles RAM/PPU-register mirroring and `0x4014` OAM DMA (513 cycles). `Cartridge` accepts iNES mapper 0 (NROM) and 1 (MMC1/SxROM); other mappers are rejected, and undocumented opcodes are outside the compatibility target.
 
 ## Commands and verification
 - Run all tests with `cargo test --workspace`. The core tests are inline unit tests using generated data; no external services are required.

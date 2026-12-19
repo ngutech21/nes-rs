@@ -215,6 +215,8 @@ impl Ppu {
             Mirroring::Horizontal => table >> 1,
             Mirroring::Vertical => table & 1,
             Mirroring::FourScreen => table,
+            Mirroring::OneScreenA => 0,
+            Mirroring::OneScreenB => 1,
         };
         physical << 10 | within
     }
@@ -666,12 +668,33 @@ mod tests {
             Mirroring::Horizontal => 0,
             Mirroring::Vertical => 1,
             Mirroring::FourScreen => 8,
+            Mirroring::OneScreenA | Mirroring::OneScreenB => {
+                return mmc1_with_arrangement(mirroring);
+            }
         };
         let mut rom = vec![0; 16 + 0x4000];
         rom[0..4].copy_from_slice(b"NES\x1A");
         rom[4] = 1;
         rom[6] = flags;
         Cartridge::from_ines(&rom).unwrap()
+    }
+
+    /// MMC1 cart whose Control register selects the given one-screen arrangement.
+    fn mmc1_with_arrangement(arrangement: Mirroring) -> Cartridge {
+        let value = match arrangement {
+            Mirroring::OneScreenA => 0,
+            Mirroring::OneScreenB => 1,
+            _ => unreachable!("one-screen modes come from MMC1 Control"),
+        };
+        let mut rom = vec![0; 16 + 2 * 0x4000];
+        rom[0..4].copy_from_slice(b"NES\x1A");
+        rom[4] = 2;
+        rom[6] = 0x10; // mapper 1
+        let mut cart = Cartridge::from_ines(&rom).unwrap();
+        for i in 0..5 {
+            cart.prg_write(0x8000, (value >> i) & 1);
+        }
+        cart
     }
 
     fn write_vram(ppu: &mut Ppu, cart: &mut Cartridge, addr: u16, value: u8) {
@@ -944,6 +967,8 @@ mod tests {
             Mirroring::Horizontal,
             Mirroring::Vertical,
             Mirroring::FourScreen,
+            Mirroring::OneScreenA,
+            Mirroring::OneScreenB,
         ] {
             let mut ppu = Ppu::new();
             let mut cart = cartridge(mirroring);
@@ -970,12 +995,23 @@ mod tests {
                     assert_eq!(read_vram(&mut ppu, &mut cart, 0x2800), 0x30);
                     assert_eq!(read_vram(&mut ppu, &mut cart, 0x2c00), 0x40);
                 }
+                Mirroring::OneScreenA | Mirroring::OneScreenB => {
+                    // All four slots alias one physical table; the last write wins.
+                    for addr in [0x2000, 0x2400, 0x2800, 0x2c00] {
+                        assert_eq!(read_vram(&mut ppu, &mut cart, addr), 0x40);
+                    }
+                }
             }
             write_vram(&mut ppu, &mut cart, 0x3000, 0x55);
             assert_eq!(read_vram(&mut ppu, &mut cart, 0x2000), 0x55);
             write_vram(&mut ppu, &mut cart, 0x3eff, 0x66);
             assert_eq!(read_vram(&mut ppu, &mut cart, 0x2eff), 0x66);
         }
+        // Pin the MMC1 arrangement mapping: one-screen A shows NT0, B shows NT1.
+        assert_eq!(Ppu::nametable_index(0x2000, Mirroring::OneScreenA), 0);
+        assert_eq!(Ppu::nametable_index(0x2400, Mirroring::OneScreenA), 0);
+        assert_eq!(Ppu::nametable_index(0x2000, Mirroring::OneScreenB), 0x400);
+        assert_eq!(Ppu::nametable_index(0x2400, Mirroring::OneScreenB), 0x400);
     }
 
     #[test]

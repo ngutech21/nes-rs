@@ -6,8 +6,8 @@ A deterministic NES emulator in modern Rust: a headless, dependency-free core, a
 CLI that renders frames and prints deterministic hashes, and a WebAssembly
 frontend that runs the same core in the browser.
 
-Built to a strict compatibility target — official 6502 opcodes, iNES mapper 0
-(NROM), NTSC timing — with every behavior covered by test ROMs and golden frame
+Built to a strict compatibility target — official 6502 opcodes, iNES mappers 0/1
+(NROM, MMC1), NTSC timing — with every behavior covered by test ROMs and golden frame
 hashes.
 
 ## Status
@@ -18,7 +18,7 @@ hashes.
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
 | Audio | APU pulse, triangle, noise + frame sequencer with an audio-rate sample queue; browser playback via WASM (DMC deferred) |
-| Cartridge | iNES mapper 0 / NROM only |
+| Cartridge | iNES mapper 0 (NROM) and 1 (MMC1) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
@@ -45,7 +45,7 @@ cargo run --release -- <rom.nes> [frames]
 ```
 
 Runs the requested number of frames (default 1) and prints dimensions plus a
-deterministic hash of each frame. ROMs must be iNES mapper 0.
+deterministic hash of each frame. ROMs must be iNES mapper 0 or 1.
 
 ## Run in the browser
 
@@ -82,7 +82,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 ## Limitations
 
-- Mapper 0 (NROM) cartridges only; other mappers are rejected at load.
+- Mapper 0 (NROM) and 1 (MMC1) cartridges only; other mappers are rejected at load.
 - Undocumented opcodes are out of scope (strict stepping rejects them).
 - No DMC channel and no audio output in the browser yet.
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
