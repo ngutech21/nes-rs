@@ -6,6 +6,14 @@ const VBL_ROM: &[u8] = include_bytes!("../roms/01-vbl_basics.nes");
 const VBL_SET_TIME_ROM: &[u8] = include_bytes!("../roms/02-vbl_set_time.nes");
 const NMI_ROM: &[u8] = include_bytes!("../roms/04-nmi_control.nes");
 const NMI_TIMING_ROM: &[u8] = include_bytes!("../roms/05-nmi_timing.nes");
+const RENDERING_ROM: &[u8] = include_bytes!("../roms/rendering.nes");
+const SPRITE_HIT_ROM: &[u8] = include_bytes!("../roms/sprite_hit_basics.nes");
+const SPRITE_OVERFLOW_ROM: &[u8] = include_bytes!("../roms/sprite_overflow_basics.nes");
+
+const BG_COLOR_1: [u8; 3] = [76, 154, 236];
+const BG_COLOR_2: [u8; 3] = [120, 124, 236];
+const BG_COLOR_3: [u8; 3] = [176, 98, 236];
+const SPRITE_COLOR_1: [u8; 3] = [168, 204, 236];
 
 fn assert_rom_passes(rom: &[u8], instruction_limit: usize) {
     let mut nes = Nes::from_rom(rom).unwrap();
@@ -31,6 +39,12 @@ fn assert_rom_passes(rom: &[u8], instruction_limit: usize) {
     );
 }
 
+fn assert_pixel(nes: &Nes, x: usize, y: usize, expected: [u8; 3]) {
+    let offset = (y * nes_rs::ppu::WIDTH + x) * 3;
+    let actual: [u8; 3] = nes.framebuffer()[offset..offset + 3].try_into().unwrap();
+    assert_eq!(actual, expected, "pixel ({x}, {y})");
+}
+
 #[test]
 fn ppu_vbl_basics_rom_passes() {
     assert_rom_passes(VBL_ROM, 2_000_000);
@@ -49,4 +63,33 @@ fn ppu_nmi_control_rom_passes() {
 #[test]
 fn ppu_nmi_timing_rom_passes() {
     assert_rom_passes(NMI_TIMING_ROM, 3_000_000);
+}
+
+#[test]
+fn ppu_rendering_rom_covers_background_sprites_scrolling_and_priority() {
+    let mut nes = Nes::from_rom(RENDERING_ROM).unwrap();
+    for _ in 0..4 {
+        nes.run_frame().unwrap();
+    }
+
+    assert_pixel(&nes, 100, 100, BG_COLOR_1);
+    assert_pixel(&nes, 32, 32, SPRITE_COLOR_1);
+    assert_pixel(&nes, 48, 32, BG_COLOR_1);
+    assert_pixel(&nes, 64, 32, SPRITE_COLOR_1);
+
+    // Coarse X=30 and fine X=4 cross into the adjacent nametable.
+    assert_pixel(&nes, 0, 0, BG_COLOR_2);
+    assert_pixel(&nes, 4, 0, BG_COLOR_3);
+    assert_pixel(&nes, 12, 0, BG_COLOR_1);
+    assert_pixel(&nes, 20, 0, BG_COLOR_2);
+}
+
+#[test]
+fn ppu_sprite_hit_basics_rom_passes() {
+    assert_rom_passes(SPRITE_HIT_ROM, 2_000_000);
+}
+
+#[test]
+fn ppu_sprite_overflow_basics_rom_passes() {
+    assert_rom_passes(SPRITE_OVERFLOW_ROM, 2_000_000);
 }

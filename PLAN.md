@@ -46,7 +46,7 @@ Status as of 2026-12-19:
 | --- | --- |
 | 1. Core Skeleton and ROM Loading | Done |
 | 2. CPU | Implementation and official-opcode instruction-ROM validation done |
-| 3. PPU | Mostly implemented; rendering ROM coverage and remaining timing work pending |
+| 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
 | 4. Input and Audio | Input done; APU pending |
 | 5. Compatibility and Persistence | Not started |
 | 6. Browser/WebAssembly Frontend | Not started |
@@ -76,10 +76,9 @@ Status as of 2026-12-19:
 
 #### Current next steps
 
-1. **Finish PPU verification:** add rendering test-ROM coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow. Golden-frame and deterministic-hash unit tests already exist.
-2. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
-3. **Add headless integration coverage:** boot a ROM and produce a deterministic frame through `Nes::run_frame()`.
-4. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
+1. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
+2. **Expand headless integration coverage:** add deterministic frame-hash checks for booted ROMs through `Nes::run_frame()`.
+3. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
@@ -106,13 +105,14 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 43 unit tests, 16 official-opcode CPU ROMs, and 4 PPU ROM tests.
+Current status: `just final-check` passes with 43 unit tests, 16 official-opcode CPU ROMs, and 7 PPU integration tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
 - [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.
 - [x] PPU vblank/NMI test ROMs and deterministic frame hashes.
-- [ ] PPU rendering test ROMs for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
-- [ ] Headless integration tests that boot a ROM and produce frames without a frontend.
+- [x] PPU rendering test ROMs for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
+- [x] Headless integration coverage that boots a ROM and checks frames through `Nes::run_frame()`.
+- [ ] Deterministic frame-hash integration checks for booted ROMs.
 - [ ] Browser smoke tests after the WebAssembly adapter is added.
 
 ## Definition of Done
