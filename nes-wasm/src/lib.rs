@@ -105,7 +105,7 @@ fn key_bit(code: &str) -> Option<u8> {
             "ArrowDown" | "KeyS" => Buttons::DOWN,
             "ArrowLeft" | "KeyA" => Buttons::LEFT,
             "ArrowRight" | "KeyD" => Buttons::RIGHT,
-            "KeyZ" => Buttons::A,
+            "KeyZ" | "Space" => Buttons::A,
             "KeyX" => Buttons::B,
             "Enter" => Buttons::START,
             "ShiftLeft" | "ShiftRight" => Buttons::SELECT,
@@ -153,9 +153,10 @@ mod tests {
         assert_eq!(key_bit("ArrowUp"), Some(Buttons::UP.0));
         assert_eq!(key_bit("KeyW"), Some(Buttons::UP.0));
         assert_eq!(key_bit("KeyZ"), Some(Buttons::A.0));
+        assert_eq!(key_bit("Space"), Some(Buttons::A.0));
         assert_eq!(key_bit("Enter"), Some(Buttons::START.0));
         assert_eq!(key_bit("ShiftRight"), Some(Buttons::SELECT.0));
-        assert_eq!(key_bit("Space"), None);
+        assert_eq!(key_bit("Tab"), None);
     }
 
     #[test]
@@ -172,7 +173,7 @@ mod tests {
     fn unknown_keys_leave_state_unchanged() {
         let mut emulator = Emulator::new();
         emulator.press("KeyZ", true);
-        emulator.press("Space", true);
+        emulator.press("Tab", true);
         assert_eq!(emulator.buttons, Buttons::A.0);
     }
 
