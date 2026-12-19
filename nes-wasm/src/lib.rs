@@ -131,17 +131,30 @@ fn to_rgba(frame: &Frame) -> Vec<u8> {
     rgba
 }
 
-/// Simple unipolar linear mix of per-channel levels (hardware blends nonlinearly).
+/// Gentle one-pole lowpass coefficient for the mixer. Lower softens the harsh
+/// step edges of raw channel levels at the cost of brightness; tune to taste.
+const SMOOTH: f32 = 0.5;
+
+/// Simple unipolar linear mix of per-channel levels (hardware blends nonlinearly),
+/// softened by a one-pole lowpass so sample-to-sample jumps do not click.
 // Used only by the wasm-only `audio_samples`; the host test below still covers it.
 // Four levels of 15 scaled by 546 top out at 32_760, inside i16 range.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 #[allow(clippy::cast_possible_truncation)]
 fn mix(levels: &[[u8; 4]]) -> Vec<i16> {
-    levels
-        .iter()
-        .map(|levels| levels.iter().copied().map(i32::from).sum::<i32>() * 546)
-        .map(|sample| sample as i16)
-        .collect()
+    let mut out = Vec::with_capacity(levels.len());
+    let mut smooth = 0.0f32;
+    for (index, levels) in levels.iter().enumerate() {
+        let raw = levels.iter().copied().map(i32::from).sum::<i32>() as f32 * 546.0;
+        // Seed the filter with the first sample so the stream starts cleanly.
+        smooth = if index == 0 {
+            raw
+        } else {
+            smooth + SMOOTH * (raw - smooth)
+        };
+        out.push(smooth as i16);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -189,7 +202,16 @@ mod tests {
     }
 
     #[test]
-    fn mixes_channel_levels_to_full_scale_i16() {
-        assert_eq!(mix(&[[0, 0, 0, 0], [15, 15, 15, 15]]), vec![0, 32_760]);
+    fn mix_passes_the_first_sample_then_smooths_steps() {
+        let zero = [0, 0, 0, 0];
+        let full = [15, 15, 15, 15];
+        let mut levels = vec![zero; 32];
+        levels.extend(std::iter::repeat(full).take(32));
+        let out = mix(&levels);
+        assert_eq!(out[0], 0); // first sample passes through untouched
+        assert_eq!(out[31], 0); // still zero before the step
+        assert_eq!(out[32], 16_380); // step is halved, not jumped: 0.5 * 32_760
+        assert!(out[63] > 32_000); // converges toward full scale
+        assert!(out.iter().all(|&s| (-32_768..=32_767).contains(&s)));
     }
 }

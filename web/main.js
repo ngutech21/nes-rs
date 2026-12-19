@@ -14,11 +14,15 @@ let lastRom = null;
 // shortcut: ScriptProcessorNode is deprecated but needs no isolation headers
 // or extra modules; move to AudioWorklet if browsers ever drop it.
 const RING_SIZE = 8192;
+const TARGET_FILL = 3072; // ~70 ms of audio; the ring refills when it drops below this
+const MAX_FRAMES = 6; // catch-up cap per tick; also bounds the fill loop
 let audio = null;
 
 function startAudio() {
   if (audio) return;
-  const ctx = new AudioContext();
+  // Match the APU's 44.1 kHz rate so playback neither drifts nor starves the
+  // ring; the browser resamples to the device rate if it differs.
+  const ctx = new AudioContext({ sampleRate: 44100 });
   const processor = ctx.createScriptProcessor(2048, 0, 1);
   const ring = new Float32Array(RING_SIZE);
   let head = 0;
@@ -37,6 +41,9 @@ function startAudio() {
   processor.connect(ctx.destination);
   audio = {
     ctx,
+    get count() {
+      return count;
+    },
     push(samples) {
       for (const value of samples) {
         if (count === RING_SIZE) break; // full: drop the rest of this frame
@@ -63,8 +70,15 @@ document.getElementById('rom').addEventListener('change', async (event) => {
     if (powerOn) {
       // Chrome suspends contexts created without a gesture; resume heals on the first real click
       if (audio.ctx.state === 'suspended') audio.ctx.resume();
-      emulator.render(canvas);
-      audio.push(emulator.audio_samples());
+      // Run whole frames until the ring is full again, so emulation is paced by
+      // the audio clock rather than the display refresh. This removes pitch
+      // drift and dropouts on high-refresh or throttled displays.
+      let frames = 0;
+      while (audio.count < TARGET_FILL && frames < MAX_FRAMES) {
+        emulator.render(canvas);
+        audio.push(emulator.audio_samples());
+        frames += 1;
+      }
     }
     requestAnimationFrame(loop);
   };
