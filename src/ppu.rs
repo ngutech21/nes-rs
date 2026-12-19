@@ -100,8 +100,6 @@ pub struct Ppu {
     odd_frame: bool,
     skip_frame_pending: bool,
     nmi_pending: bool,
-    // shortcut: instruction-level NMI defer, use cycle-level polling for dot-accurate timing
-    nmi_delay: bool,
     // Vblank NMI delivery follows the NTSC CPU/PPU sampling phase.
     nmi_countdown: u8,
     suppress_vblank: bool,
@@ -135,7 +133,6 @@ impl Ppu {
             odd_frame: false,
             skip_frame_pending: false,
             nmi_pending: false,
-            nmi_delay: false,
             nmi_countdown: 0,
             suppress_vblank: false,
             line_hit_mask: [false; WIDTH],
@@ -176,16 +173,7 @@ impl Ppu {
     }
 
     pub fn take_nmi(&mut self) -> bool {
-        self.nmi_delay = false;
         std::mem::take(&mut self.nmi_pending)
-    }
-
-    pub(crate) fn take_nmi_for_cpu(&mut self) -> bool {
-        if self.nmi_delay {
-            self.nmi_delay = false;
-            return false;
-        }
-        self.take_nmi()
     }
 
     pub fn take_frame(&mut self) -> Option<Frame> {
@@ -265,7 +253,8 @@ impl Ppu {
                 let result = self.status;
                 if self.scanline == 241 && self.dot == 1 && result & 0x80 == 0 {
                     self.suppress_vblank = true;
-                } else if self.scanline == 241 && (self.dot == 2 || self.dot == 3) {
+                } else if self.scanline == 241 && self.dot == 2 {
+                    // Dot 2 is the last read that can suppress an unsampled vblank NMI.
                     self.nmi_pending = false;
                     self.nmi_countdown = 0;
                 }
@@ -310,7 +299,6 @@ impl Ppu {
                     && !(self.scanline == 261 && self.dot == 1)
                 {
                     self.nmi_pending = true;
-                    self.nmi_delay = true;
                 }
             }
             1 => self.mask = value,
@@ -567,7 +555,8 @@ impl Ppu {
         let skip_frame_dot = pre_render && self.dot == 339 && self.skip_frame_pending;
         if self.nmi_countdown > 0 {
             self.nmi_countdown -= 1;
-            if self.nmi_countdown == 0 && self.control & 0x80 != 0 && self.status & 0x80 != 0 {
+            // A later status read clears vblank without retracting a due NMI.
+            if self.nmi_countdown == 0 && self.control & 0x80 != 0 {
                 self.nmi_pending = true;
             }
         }
@@ -1100,19 +1089,39 @@ mod tests {
     }
 
     #[test]
-    fn nmi_enable_edge_is_deferred_one_step() {
+    fn nmi_enable_edge_is_visible_to_cpu_without_extra_delay() {
         let mut ppu = Ppu::new();
         let mut cart = Cartridge::empty();
         ppu.status = 0x80;
         ppu.write_reg(0, 0x80, &mut cart);
-        assert!(!ppu.take_nmi_for_cpu());
-        assert!(ppu.take_nmi_for_cpu());
+        assert!(ppu.take_nmi());
+        assert!(!ppu.take_nmi());
         ppu.write_reg(0, 0x80, &mut cart);
-        assert!(!ppu.take_nmi_for_cpu());
+        assert!(!ppu.take_nmi());
         ppu.write_reg(0, 0x00, &mut cart);
         ppu.write_reg(0, 0x80, &mut cart);
-        assert!(!ppu.take_nmi_for_cpu());
-        assert!(ppu.take_nmi_for_cpu());
+        assert!(ppu.take_nmi());
+    }
+
+    #[test]
+    fn status_reads_around_vblank_follow_the_suppression_window() {
+        for (dot, expected_vblank, expected_nmi) in [
+            (1, false, false),
+            (2, true, false),
+            (3, true, true),
+            (4, true, true),
+        ] {
+            let mut ppu = Ppu::new();
+            let mut cart = Cartridge::empty();
+            ppu.write_reg(0, 0x80, &mut cart);
+            ppu.scanline = 241;
+            ppu.dot = 0;
+            ppu.advance(dot, &cart);
+            let status = ppu.read_reg(2, &mut cart);
+            assert_eq!(status & 0x80 != 0, expected_vblank, "read at dot {dot}");
+            ppu.advance(4, &cart);
+            assert_eq!(ppu.take_nmi(), expected_nmi, "NMI after dot {dot} read");
+        }
     }
 
     #[test]

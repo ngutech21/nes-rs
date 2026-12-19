@@ -16,6 +16,7 @@ pub struct Bus {
     cpu_cycle_parity: bool,
     cpu_timing: bool,
     cpu_access_cycles: u32,
+    nmi_sampled: bool,
 }
 
 impl Bus {
@@ -34,6 +35,7 @@ impl Bus {
             cpu_cycle_parity: false,
             cpu_timing: false,
             cpu_access_cycles: 0,
+            nmi_sampled: false,
         }
     }
 
@@ -48,6 +50,7 @@ impl Bus {
         self.cpu_cycle_parity = false;
         self.cpu_timing = false;
         self.cpu_access_cycles = 0;
+        self.nmi_sampled = false;
     }
 
     pub const fn begin_cpu_step(&mut self) {
@@ -143,12 +146,21 @@ impl Bus {
         }
     }
 
+    pub(crate) fn take_nmi_sampled(&mut self) -> bool {
+        std::mem::take(&mut self.nmi_sampled)
+    }
+
     pub fn clock(&mut self, cpu_cycles: u32) {
         if cpu_cycles & 1 != 0 {
             self.cpu_cycle_parity = !self.cpu_cycle_parity;
         }
-        self.ppu
-            .advance(cpu_cycles.saturating_mul(3), &self.cartridge);
+        // Sample once per CPU clock, including clocks inside OAM DMA.
+        for _ in 0..cpu_cycles {
+            self.ppu.advance(3, &self.cartridge);
+            if self.ppu.take_nmi() {
+                self.nmi_sampled = true;
+            }
+        }
         self.apu.clock(cpu_cycles);
     }
 }
@@ -207,6 +219,18 @@ mod tests {
         assert_eq!(cycles, 514);
         bus.clock_dma(cycles);
         assert_eq!(bus.dma_index, 256);
+    }
+
+    #[test]
+    fn vblank_nmi_waits_for_the_cpu_sampling_phase() {
+        let mut bus = Bus::new();
+        bus.ppu.write_reg(0, 0x80, &mut bus.cartridge);
+        bus.ppu.advance(241 * 341, &bus.cartridge);
+        assert!(!bus.take_nmi_sampled());
+        bus.clock(1);
+        assert!(!bus.take_nmi_sampled());
+        bus.clock(1);
+        assert!(bus.take_nmi_sampled());
     }
 
     #[test]

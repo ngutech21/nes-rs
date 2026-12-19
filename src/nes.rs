@@ -46,11 +46,18 @@ impl Nes {
         self.bus.clock(RESET_CYCLES);
     }
 
+    fn poll_nmi(&mut self) {
+        if self.bus.take_nmi_sampled() {
+            self.cpu.request_nmi();
+        }
+    }
+
     /// Executes one instruction, including pending DMA and interrupt delivery.
     ///
     /// # Errors
     /// Returns an error if the CPU encounters an unsupported opcode.
     pub fn step(&mut self) -> Result<u32, CpuError> {
+        self.poll_nmi();
         self.bus.begin_cpu_step();
         let cycles = match self.cpu.step(&mut self.bus) {
             Ok(cycles) => cycles,
@@ -63,9 +70,7 @@ impl Nes {
         self.bus.finish_cpu_step(cycles);
         self.bus.clock_dma(dma_cycles);
         let total = cycles + dma_cycles;
-        if self.bus.ppu.take_nmi_for_cpu() {
-            self.cpu.request_nmi();
-        }
+        self.poll_nmi();
         if self.bus.apu.irq_asserted() {
             self.cpu.request_irq();
         } else {
@@ -119,6 +124,55 @@ impl Default for Nes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn machine_at_vblank() -> Nes {
+        let mut nes = Nes::new();
+        nes.bus.ppu.reset();
+        nes.bus.ppu.advance(241 * 341 + 2, &nes.bus.cartridge);
+        nes.cpu.pc = 0x0200;
+        nes
+    }
+
+    fn load_program(nes: &mut Nes, program: &[u8]) {
+        for (offset, byte) in program.iter().enumerate() {
+            let addr = 0x0200 + u16::try_from(offset).unwrap();
+            nes.bus.write(addr, *byte);
+        }
+    }
+
+    #[test]
+    fn nmi_follows_the_instruction_after_an_enable_write() {
+        let mut nes = machine_at_vblank();
+        nes.cpu.a = 0x80;
+        load_program(&mut nes, &[0x8D, 0x00, 0x20, 0xEA]);
+
+        nes.step().unwrap();
+        assert_eq!(nes.cpu.pc, 0x0203);
+        nes.step().unwrap();
+        assert_eq!(nes.cpu.pc, 0x0204);
+        nes.step().unwrap();
+        assert_eq!(nes.cpu.pc, 0);
+    }
+
+    #[test]
+    fn nmi_during_oam_dma_is_delivered_after_the_copy() {
+        let mut nes = Nes::new();
+        nes.bus.ppu.reset();
+        nes.bus.ppu.advance(241 * 341, &nes.bus.cartridge);
+        nes.bus.ppu.write_reg(0, 0x80, &mut nes.bus.cartridge);
+        nes.cpu.a = 1;
+        nes.cpu.pc = 0x0200;
+        load_program(&mut nes, &[0x8D, 0x14, 0x40]);
+        nes.bus.ram[0x100] = 0x77;
+
+        nes.step().unwrap();
+        assert_eq!(nes.bus.ppu.read_oam(0), 0x77);
+        assert_eq!(nes.cpu.pc, 0x0203);
+        assert_eq!(nes.cpu.sp, 0xFD);
+        nes.step().unwrap();
+        assert_eq!(nes.cpu.pc, 0);
+        assert_eq!(nes.cpu.sp, 0xFA);
+    }
 
     #[test]
     fn step_returns_cpu_errors() {
