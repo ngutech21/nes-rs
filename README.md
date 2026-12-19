@@ -1,0 +1,87 @@
+# nes-rs
+
+A deterministic NES emulator in modern Rust: a headless, dependency-free core, a
+CLI that renders frames and prints deterministic hashes, and a WebAssembly
+frontend that runs the same core in the browser.
+
+Built to a strict compatibility target — official 6502 opcodes, iNES mapper 0
+(NROM), NTSC timing — with every behavior covered by test ROMs and golden frame
+hashes.
+
+## Status
+
+| Area | State |
+| --- | --- |
+| CPU | Official 6502 instructions, interrupts, cycle counts — validated against 16 Blargg v5 single-instruction test ROMs |
+| PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
+| Input | Standard controllers with strobe/shift reads |
+| Audio | APU pulse, triangle, and noise channels (DMC deferred; no browser audio output yet) |
+| Cartridge | iNES mapper 0 / NROM only |
+| Frontend | Headless CLI + WASM browser shell (video + keyboard input) |
+
+## Repository layout
+
+```
+nes-rs/            workspace root — CLI binary (`cargo run -- <rom.nes> [frames]`)
+nes-core/          nes_core — the headless emulator library (zero dependencies)
+nes-core/roms/     test ROMs and fixtures
+nes-wasm/          nes_wasm — wasm-bindgen adapter
+web/               browser shell (HTML + JS, loads pkg/ from nes-wasm)
+examples/          diagnostic tools (trace, dump_frame, test_rom, ...)
+```
+
+## Requirements
+
+- Recent stable Rust (edition 2024)
+- [`just`](https://github.com/casey/just) (optional, for `just final-check`)
+- [`wasm-pack`](https://rustwasm.github.io/wasm-pack/) + `wasm32-unknown-unknown` target (only for the browser frontend)
+
+## Run the CLI
+
+```sh
+cargo run --release -- <rom.nes> [frames]
+```
+
+Runs the requested number of frames (default 1) and prints dimensions plus a
+deterministic hash of each frame. ROMs must be iNES mapper 0.
+
+## Run in the browser
+
+```sh
+just web-serve
+```
+
+Builds the wasm bundle into `web/pkg` and serves it at <http://localhost:8080>.
+Pick a `.nes` file and play.
+
+Controls: arrows/WASD move · `Z` = A · `X` = B · `Enter` = start · `Shift` = select.
+
+Note: `--no-opt` is required because the currently installed `wasm-opt` cannot
+parse the emitted wasm; the bundle is ~80 KB unoptimized.
+
+## Develop
+
+```sh
+cargo test --workspace     # 70 tests: unit tests, ROM integrations, golden hashes
+just final-check           # fmt + clippy + tests
+```
+
+Useful examples (run from the repo root):
+
+```sh
+cargo run --release --example dump_frame -- nes-core/roms/rendering.nes out.ppm 60
+cargo run --release --example test_rom  -- nes-core/roms/02-implied.nes
+cargo run --release --example verify    -- nes-core/roms/01-implied.nes
+```
+
+`dump_frame` writes the framebuffer as a PPM image; `test_rom`/`verify` report
+Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
+
+## Limitations
+
+- Mapper 0 (NROM) cartridges only; other mappers are rejected at load.
+- Undocumented opcodes are out of scope (strict stepping rejects them).
+- No DMC channel and no audio output in the browser yet.
+- PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
+
+Roadmap and design notes: [PLAN.md](PLAN.md).
