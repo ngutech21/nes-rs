@@ -40,6 +40,17 @@ Keep browser and native adapters outside the core. Avoid introducing traits or a
 
 ## Implementation Phases
 
+Status as of 2026-12-19:
+
+| Phase | Status |
+| --- | --- |
+| 1. Core Skeleton and ROM Loading | Done |
+| 2. CPU | Implementation done; instruction-ROM validation pending |
+| 3. PPU | Mostly implemented; rendering ROM coverage and remaining timing work pending |
+| 4. Input and Audio | Input done; APU pending |
+| 5. Compatibility and Persistence | Not started |
+| 6. Browser/WebAssembly Frontend | Not started |
+
 ### 1. Core Skeleton and ROM Loading
 
 - Define the initial compatibility target.
@@ -63,15 +74,15 @@ Keep browser and native adapters outside the core. Avoid introducing traits or a
 - Add sprites, scrolling, priority, and timing edge cases.
 - Use deterministic frame hashes to detect rendering regressions.
 
-#### Next-step plan: PPU correctness
+#### Current next steps
 
-1. **Fix memory mirroring first:** make `$3000–$3EFF` mirror `$2000–$2EFF` in `src/ppu.rs`; add tests for horizontal, vertical, and four-screen mirroring.
-2. **Lock down registers:** add focused tests for `$2007` buffering, palette mirrors, OAM addressing, and vblank/NMI behavior.
-3. **Verify rendering:** add PPU test-ROM and golden-frame coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
-4. **Refine timing last:** address dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions after the above tests pass.
-5. **Verify:** run `cargo test`, PPU compatibility ROMs, and deterministic frame-hash comparisons.
+1. **Finish CPU validation:** add and run official-opcode-only instruction ROM coverage. The bundled `nestest.nes` and `01-implied.nes` runs currently stop on deferred undocumented opcodes `0x04` and `0x1A`; do not implement undocumented opcodes unless the compatibility target changes.
+2. **Finish PPU verification:** add rendering test-ROM coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow. Golden-frame and deterministic-hash unit tests already exist.
+3. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
+4. **Add headless integration coverage:** boot a ROM and produce a deterministic frame through `Nes::run_frame()`.
+5. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
 
-Do not start APU, mapper, undocumented-opcode, or frontend work in this step.
+Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
 ### 4. Input and Audio
 
@@ -96,11 +107,14 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-- Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
-- Instruction-test ROMs for the CPU.
-- PPU test ROMs and deterministic frame hashes.
-- Headless integration tests that boot a ROM and produce frames without a frontend.
-- Browser smoke tests after the WebAssembly adapter is added.
+Current status: `just final-check` passes with 43 unit tests and 4 PPU ROM tests.
+
+- [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
+- [ ] Official-opcode-only CPU instruction-test ROM coverage; the bundled CPU ROM runs currently require deferred undocumented opcodes.
+- [x] PPU vblank/NMI test ROMs and deterministic frame hashes.
+- [ ] PPU rendering test ROMs for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
+- [ ] Headless integration tests that boot a ROM and produce frames without a frontend.
+- [ ] Browser smoke tests after the WebAssembly adapter is added.
 
 ## Definition of Done
 
