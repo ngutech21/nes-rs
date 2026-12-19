@@ -38,9 +38,18 @@ impl Nes {
     }
 
     pub fn step(&mut self) -> Result<u32, CpuError> {
-        let cycles = self.cpu.step(&mut self.bus)?;
-        let total = cycles + self.bus.take_dma_cycles();
-        self.bus.clock(total);
+        self.bus.begin_cpu_step();
+        let cycles = match self.cpu.step(&mut self.bus) {
+            Ok(cycles) => cycles,
+            Err(error) => {
+                self.bus.finish_cpu_step(0);
+                return Err(error);
+            }
+        };
+        let dma_cycles = self.bus.take_dma_cycles();
+        self.bus.finish_cpu_step(cycles);
+        self.bus.clock_dma(dma_cycles);
+        let total = cycles + dma_cycles;
         if self.bus.ppu.take_nmi_for_cpu() {
             self.cpu.request_nmi();
         }

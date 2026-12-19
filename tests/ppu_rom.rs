@@ -1,7 +1,9 @@
 use nes_rs::Nes;
 
 const VBL_ROM: &[u8] = include_bytes!("../roms/01-vbl_basics.nes");
+const VBL_SET_TIME_ROM: &[u8] = include_bytes!("../roms/02-vbl_set_time.nes");
 const NMI_ROM: &[u8] = include_bytes!("../roms/04-nmi_control.nes");
+const NMI_TIMING_ROM: &[u8] = include_bytes!("../roms/05-nmi_timing.nes");
 
 fn assert_rom_passes(rom: &[u8], instruction_limit: usize) {
     let mut nes = Nes::from_rom(rom).unwrap();
@@ -33,6 +35,16 @@ fn ppu_vbl_basics_rom_passes() {
 }
 
 #[test]
+fn ppu_vbl_set_time_rom_passes() {
+    assert_rom_passes(VBL_SET_TIME_ROM, 2_000_000);
+}
+
+#[test]
 fn ppu_nmi_control_rom_passes() {
     assert_rom_passes(NMI_ROM, 500_000);
+}
+
+#[test]
+fn ppu_nmi_timing_rom_passes() {
+    assert_rom_passes(NMI_TIMING_ROM, 3_000_000);
 }

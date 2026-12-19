@@ -39,9 +39,18 @@ pub struct Ppu {
     data_buffer: u8,
     scanline: u16,
     dot: u16,
+    odd_frame: bool,
+    skip_frame_pending: bool,
     nmi_pending: bool,
     // shortcut: instruction-level NMI defer, use cycle-level polling for dot-accurate timing
     nmi_delay: bool,
+    // Vblank NMI delivery follows the NTSC CPU/PPU sampling phase.
+    nmi_countdown: u8,
+    suppress_vblank: bool,
+    line_hit_mask: [bool; WIDTH],
+    sprite_selected: [bool; 64],
+    next_sprite_selected: [bool; 64],
+    overflow_dot: Option<u16>,
     frame_ready: bool,
     framebuffer: Vec<u8>,
 }
@@ -64,8 +73,16 @@ impl Ppu {
             data_buffer: 0,
             scanline: 0,
             dot: 0,
+            odd_frame: false,
+            skip_frame_pending: false,
             nmi_pending: false,
             nmi_delay: false,
+            nmi_countdown: 0,
+            suppress_vblank: false,
+            line_hit_mask: [false; WIDTH],
+            sprite_selected: [false; 64],
+            next_sprite_selected: [false; 64],
+            overflow_dot: None,
             frame_ready: false,
             framebuffer: vec![0; WIDTH * HEIGHT * 3],
         }
@@ -179,6 +196,12 @@ impl Ppu {
         match reg & 7 {
             2 => {
                 let result = self.status;
+                if self.scanline == 241 && self.dot == 1 && result & 0x80 == 0 {
+                    self.suppress_vblank = true;
+                } else if self.scanline == 241 && (self.dot == 2 || self.dot == 3) {
+                    self.nmi_pending = false;
+                    self.nmi_countdown = 0;
+                }
                 self.status &= !0x80;
                 self.write_toggle = false;
                 result
@@ -210,7 +233,11 @@ impl Ppu {
                 let nmi_was_enabled = self.control & 0x80 != 0;
                 self.control = value;
                 self.t = (self.t & !0x0C00) | ((value as u16 & 3) << 10);
-                if !nmi_was_enabled && value & 0x80 != 0 && self.status & 0x80 != 0 {
+                if !nmi_was_enabled
+                    && value & 0x80 != 0
+                    && self.status & 0x80 != 0
+                    && !(self.scanline == 261 && self.dot == 1)
+                {
                     self.nmi_pending = true;
                     self.nmi_delay = true;
                 }
@@ -317,13 +344,57 @@ impl Ppu {
         }
     }
 
+    fn evaluate_sprites(&mut self, line: u16) {
+        self.next_sprite_selected = [false; 64];
+        self.overflow_dot = None;
+        if self.mask & 0x18 == 0 {
+            return;
+        }
+        let height = if self.control & 0x20 != 0 { 16 } else { 8 };
+        let line = line as i16;
+        let mut count = 0;
+        // Selected sprites consume four byte cycles; unselected sprites consume one.
+        let mut dot = 65u16;
+        let mut sprite = 0usize;
+        while sprite < 64 && dot <= 256 {
+            if count < 8 {
+                let top = self.oam[sprite * 4] as i16 + 1;
+                if line >= top && line < top + height {
+                    self.next_sprite_selected[sprite] = true;
+                    count += 1;
+                    dot += 8;
+                } else {
+                    dot += 2;
+                }
+                sprite += 1;
+                continue;
+            }
+
+            // The overflow bug advances both the sprite and byte indices.
+            let mut n = sprite;
+            let mut m = 0usize;
+            while n < 64 && dot <= 256 {
+                let value = self.oam[n * 4 + m];
+                let top = value as i16 + 1;
+                if line >= top && line < top + height {
+                    if dot < 256 {
+                        self.overflow_dot = Some(dot + 1);
+                    }
+                    return;
+                }
+                n += 1;
+                m = (m + 1) & 3;
+                dot += 2;
+            }
+            break;
+        }
+    }
+
     fn render_scanline(&mut self, cart: &mut Cartridge) {
         if self.scanline >= HEIGHT as u16 {
             return;
         }
         let y = self.scanline as usize;
-        // v advances during rendering; keep this scanline's scroll stable.
-        self.render_v = self.v;
         let scroll = self.render_v;
         let mut bg_colors = [0u8; WIDTH];
         let mut bg_opaque = [false; WIDTH];
@@ -332,38 +403,26 @@ impl Ppu {
             bg_colors[x] = color;
             bg_opaque[x] = opaque;
         }
-
         let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
-        let mut selected = [false; 64];
-        let mut count = 0;
-        if self.mask & 0x18 != 0 {
-            for sprite in 0..64 {
-                let top = self.oam[sprite * 4] as i16 + 1;
-                let line = self.scanline as i16;
-                if line >= top && line < top + height {
-                    if count < 8 {
-                        selected[sprite] = true;
-                        count += 1;
-                    } else {
-                        self.status |= 0x20;
-                    }
-                }
-            }
-        }
         let mut sprite_colors = [0u8; WIDTH];
         let mut sprite_opaque = [false; WIDTH];
         let mut sprite_behind = [false; WIDTH];
         let mut sprite_zero = [false; WIDTH];
         if self.mask & 0x10 != 0 {
             for sprite in 0..64 {
-                if !selected[sprite] {
+                if !self.sprite_selected[sprite] {
                     continue;
                 }
                 let top = self.oam[sprite * 4] as i16 + 1;
                 let left = self.oam[sprite * 4 + 3] as usize;
                 let tile = self.oam[sprite * 4 + 1];
                 let attr = self.oam[sprite * 4 + 2];
-                let mut row = (self.scanline as i16 - top) as usize;
+                let row = self.scanline as i16 - top;
+                // OAM may change after evaluation, including during DMA.
+                if row < 0 || row >= height {
+                    continue;
+                }
+                let mut row = row as usize;
                 if attr & 0x80 != 0 {
                     row = (height - 1) as usize - row;
                 }
@@ -403,9 +462,8 @@ impl Ppu {
             } else {
                 self.palette_read(0x3F00)
             };
-            if sprite_zero[x] && bg_opaque[x] && x < 255 && self.mask & 0x18 == 0x18 {
-                self.status |= 0x40;
-            }
+            self.line_hit_mask[x] =
+                sprite_zero[x] && bg_opaque[x] && x < 255 && self.mask & 0x18 == 0x18;
             let rgb = PALETTE[color as usize & 0x3F];
             let offset = (y * WIDTH + x) * 3;
             self.framebuffer[offset..offset + 3].copy_from_slice(&rgb);
@@ -416,8 +474,31 @@ impl Ppu {
         let rendering = self.mask & 0x18 != 0;
         let visible = self.scanline < HEIGHT as u16;
         let pre_render = self.scanline == 261;
+        // Latch rendering at dot 338; a dot-339 enable is too late to skip.
+        if pre_render && self.dot == 338 {
+            self.skip_frame_pending = rendering && self.odd_frame;
+        }
+        let skip_frame_dot = pre_render && self.dot == 339 && self.skip_frame_pending;
+        if self.nmi_countdown > 0 {
+            self.nmi_countdown -= 1;
+            if self.nmi_countdown == 0 && self.control & 0x80 != 0 && self.status & 0x80 != 0 {
+                self.nmi_pending = true;
+            }
+        }
         if visible && self.dot == 0 {
+            if self.scanline > 0 {
+                std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
+            }
             self.render_scanline(cart);
+            self.evaluate_sprites(self.scanline + 1);
+        }
+        if visible && self.overflow_dot == Some(self.dot) {
+            self.status |= 0x20;
+            self.overflow_dot = None;
+        }
+        // Sprite 0 hit is visible two dots after the overlapping pixel.
+        if visible && (2..=256).contains(&self.dot) && self.line_hit_mask[(self.dot - 2) as usize] {
+            self.status |= 0x40;
         }
         if rendering && (visible || pre_render) {
             if self.dot >= 8 && self.dot <= 256 && self.dot % 8 == 0
@@ -430,22 +511,38 @@ impl Ppu {
             }
             if self.dot == 257 {
                 self.copy_horizontal();
+                self.render_v = self.v;
             }
         }
         if self.scanline == 241 && self.dot == 1 {
-            self.status |= 0x80;
-            self.frame_ready = true;
-            if self.control & 0x80 != 0 {
-                self.nmi_pending = true;
+            if self.suppress_vblank {
+                self.suppress_vblank = false;
+            } else {
+                self.status |= 0x80;
+                if self.control & 0x80 != 0 {
+                    self.nmi_countdown = 2;
+                }
             }
+            self.frame_ready = true;
         }
         if pre_render {
             if self.dot == 1 {
                 self.status &= !0xE0;
+                self.overflow_dot = None;
             }
             if (280..=304).contains(&self.dot) && rendering {
                 self.copy_vertical();
             }
+        }
+        if skip_frame_dot {
+            self.scanline = 0;
+            self.dot = 0;
+            self.odd_frame = !self.odd_frame;
+            self.skip_frame_pending = false;
+            self.sprite_selected = [false; 64];
+            self.next_sprite_selected = [false; 64];
+            self.overflow_dot = None;
+            return;
         }
         self.dot += 1;
         if self.dot == 341 {
@@ -453,6 +550,11 @@ impl Ppu {
             self.scanline += 1;
             if self.scanline == 262 {
                 self.scanline = 0;
+                self.odd_frame = !self.odd_frame;
+                self.skip_frame_pending = false;
+                self.sprite_selected = [false; 64];
+                self.next_sprite_selected = [false; 64];
+                self.overflow_dot = None;
             }
         }
     }
@@ -521,6 +623,9 @@ mod tests {
     fn render_line(ppu: &mut Ppu, cart: &mut Cartridge, line: u16) {
         ppu.scanline = line;
         ppu.dot = 0;
+        ppu.render_v = ppu.v;
+        ppu.evaluate_sprites(line);
+        std::mem::swap(&mut ppu.sprite_selected, &mut ppu.next_sprite_selected);
         ppu.render_scanline(cart);
     }
 
@@ -546,6 +651,11 @@ mod tests {
         ppu.fine_x = 0;
         render_line(&mut ppu, &mut cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x31]);
+        assert!(ppu.line_hit_mask[0]);
+        ppu.dot = 1;
+        ppu.tick(&mut cart);
+        assert_eq!(ppu.status & 0x40, 0);
+        ppu.tick(&mut cart);
         assert_eq!(ppu.status & 0x40, 0x40);
         ppu.write_oam(2, 0x20);
         render_line(&mut ppu, &mut cart, 1);
@@ -600,7 +710,24 @@ mod tests {
             ppu.write_oam(sprite * 4 + 3, (sprite * 8) as u8);
         }
         render_line(&mut ppu, &mut cart, 1);
+        assert_eq!(ppu.overflow_dot, Some(130));
+        ppu.dot = 130;
+        ppu.tick(&mut cart);
         assert_eq!(ppu.status & 0x20, 0x20);
+    }
+
+    #[test]
+    fn sprite_overflow_uses_diagonal_evaluation() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(1, 0x18, &mut cart);
+        for sprite in 0..8 {
+            ppu.write_oam(sprite * 4, 128);
+        }
+        ppu.write_oam(8 * 4, 248);
+        ppu.write_oam(9 * 4 + 1, 128);
+        ppu.evaluate_sprites(129);
+        assert_eq!(ppu.overflow_dot, Some(132));
     }
 
     #[test]
@@ -626,6 +753,27 @@ mod tests {
         ppu.dot = 280;
         ppu.advance(1, &mut cart);
         assert_eq!(ppu.v & 0x7be0, ppu.t & 0x7be0);
+    }
+
+    #[test]
+    fn odd_rendered_frame_skips_one_dot() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.mask = 0x08;
+        ppu.scanline = 261;
+        ppu.dot = 338;
+        ppu.odd_frame = true;
+        ppu.advance(2, &mut cart);
+        assert_eq!((ppu.scanline, ppu.dot), (0, 0));
+        assert!(!ppu.odd_frame);
+
+        ppu.mask = 0;
+        ppu.scanline = 261;
+        ppu.dot = 338;
+        ppu.odd_frame = true;
+        ppu.advance(2, &mut cart);
+        assert_eq!((ppu.scanline, ppu.dot), (261, 340));
+        assert!(ppu.odd_frame);
     }
 
     #[test]
@@ -676,6 +824,7 @@ mod tests {
         }
         ppu.write_reg(1, 0x1e, &mut cart);
         ppu.v = 4;
+        ppu.render_v = 4;
         ppu.t = 4;
         ppu.fine_x = 4;
         ppu.advance(241 * 341 + 2, &mut cart);
@@ -684,7 +833,7 @@ mod tests {
         assert_eq!(pixel(&ppu, 8, 1), PALETTE[0x31]);
         assert_eq!(pixel(&ppu, 220, 1), PALETTE[0x22]);
         assert_eq!(ppu.status & 0x60, 0x60);
-        assert_eq!(frame.hash, 615042197557498277);
+        assert_eq!(frame.hash, 12347702728751049285);
     }
 
     #[test]
@@ -866,6 +1015,8 @@ mod tests {
         ppu.write_reg(0, 0x80, &mut cart);
         ppu.scanline = 241;
         ppu.dot = 0;
+        ppu.advance(2, &mut cart);
+        assert!(!ppu.take_nmi());
         ppu.advance(2, &mut cart);
         assert!(ppu.take_nmi());
         assert!(!ppu.take_nmi());

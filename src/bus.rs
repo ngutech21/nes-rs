@@ -10,6 +10,12 @@ pub struct Bus {
     pub cartridge: Cartridge,
     pub input: Input,
     dma_cycles: u32,
+    dma_page: u8,
+    dma_index: usize,
+    dma_delay: u32,
+    cpu_cycle_parity: bool,
+    cpu_timing: bool,
+    cpu_access_cycles: u32,
 }
 
 impl Bus {
@@ -21,6 +27,12 @@ impl Bus {
             cartridge: Cartridge::empty(),
             input: Input::new(),
             dma_cycles: 0,
+            dma_page: 0,
+            dma_index: 0,
+            dma_delay: 0,
+            cpu_cycle_parity: false,
+            cpu_timing: false,
+            cpu_access_cycles: 0,
         }
     }
 
@@ -29,9 +41,39 @@ impl Bus {
         self.apu.reset();
         self.input.reset();
         self.dma_cycles = 0;
+        self.dma_page = 0;
+        self.dma_index = 0;
+        self.dma_delay = 0;
+        self.cpu_cycle_parity = false;
+        self.cpu_timing = false;
+        self.cpu_access_cycles = 0;
+    }
+
+    pub fn begin_cpu_step(&mut self) {
+        self.cpu_timing = true;
+        self.cpu_access_cycles = 0;
+    }
+
+    pub fn finish_cpu_step(&mut self, cycles: u32) {
+        self.cpu_timing = false;
+        let remaining = cycles.saturating_sub(self.cpu_access_cycles);
+        self.cpu_access_cycles = 0;
+        self.clock(remaining);
+    }
+
+    fn cpu_access(&mut self) {
+        if self.cpu_timing {
+            self.clock(1);
+            self.cpu_access_cycles += 1;
+        }
     }
 
     pub fn read(&mut self, addr: u16) -> u8 {
+        self.cpu_access();
+        self.read_inner(addr)
+    }
+
+    fn read_inner(&mut self, addr: u16) -> u8 {
         match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {
@@ -48,6 +90,11 @@ impl Bus {
     }
 
     pub fn write(&mut self, addr: u16, value: u8) {
+        self.cpu_access();
+        self.write_inner(addr, value);
+    }
+
+    fn write_inner(&mut self, addr: u16, value: u8) {
         match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
             0x2000..=0x3FFF => {
@@ -64,19 +111,40 @@ impl Bus {
     }
 
     fn start_dma(&mut self, page: u8) {
-        let base = (page as u16) << 8;
-        for index in 0..256 {
-            let value = self.read(base.wrapping_add(index));
-            self.ppu.write_reg(4, value, &mut self.cartridge);
-        }
-        self.dma_cycles = self.dma_cycles.saturating_add(513);
+        let idle_cycles = 1 + u32::from(self.cpu_cycle_parity);
+        self.dma_page = page;
+        self.dma_index = 0;
+        self.dma_delay = idle_cycles;
+        self.dma_cycles = self.dma_cycles.saturating_add(512 + idle_cycles);
     }
 
     pub fn take_dma_cycles(&mut self) -> u32 {
         std::mem::take(&mut self.dma_cycles)
     }
 
+    pub(crate) fn clock_dma(&mut self, cycles: u32) {
+        // One or two idle cycles, then 256 source-read/OAM-write pairs.
+        let mut remaining = cycles;
+        while remaining > 0 && self.dma_delay > 0 {
+            self.clock(1);
+            self.dma_delay -= 1;
+            remaining -= 1;
+        }
+        while remaining >= 2 && self.dma_index < 256 {
+            let base = (self.dma_page as u16) << 8;
+            self.clock(1);
+            let value = self.read_inner(base.wrapping_add(self.dma_index as u16));
+            self.clock(1);
+            self.ppu.write_reg(4, value, &mut self.cartridge);
+            self.dma_index += 1;
+            remaining -= 2;
+        }
+    }
+
     pub fn clock(&mut self, cpu_cycles: u32) {
+        if cpu_cycles & 1 != 0 {
+            self.cpu_cycle_parity = !self.cpu_cycle_parity;
+        }
         self.ppu.advance(cpu_cycles.saturating_mul(3), &mut self.cartridge);
         self.apu.clock(cpu_cycles);
     }
@@ -106,8 +174,11 @@ mod tests {
         let mut bus = Bus::new();
         bus.ram[0x100] = 0x77;
         bus.write(0x4014, 0x01);
+        assert_eq!(bus.ppu.read_oam(0), 0);
+        let cycles = bus.take_dma_cycles();
+        assert_eq!(cycles, 513);
+        bus.clock_dma(cycles);
         assert_eq!(bus.ppu.read_oam(0), 0x77);
-        assert_eq!(bus.take_dma_cycles(), 513);
     }
 
     #[test]
@@ -117,9 +188,22 @@ mod tests {
         bus.ram[0x100] = 0x11;
         bus.ram[0x101] = 0x22;
         bus.write(0x4014, 0x01);
+        let cycles = bus.take_dma_cycles();
+        bus.clock_dma(cycles);
         assert_eq!(bus.ppu.read_oam(0xfe), 0x11);
         assert_eq!(bus.ppu.read_oam(0xff), 0x22);
         assert_eq!(bus.ppu.read_oam(0), bus.ram[0x102]);
+    }
+
+    #[test]
+    fn dma_uses_an_extra_cycle_on_odd_cpu_cycles() {
+        let mut bus = Bus::new();
+        bus.clock(1);
+        bus.write(0x4014, 0x01);
+        let cycles = bus.take_dma_cycles();
+        assert_eq!(cycles, 514);
+        bus.clock_dma(cycles);
+        assert_eq!(bus.dma_index, 256);
     }
 
     #[test]

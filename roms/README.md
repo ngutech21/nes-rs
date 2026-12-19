@@ -6,13 +6,17 @@ These are test programs, not commercial game ROMs.
 - `nestest.nes` — Kevin Horton's CPU test. Automated mode starts at `0xC000`; `nestest.log` is its golden trace.
 - `01-implied.nes` — Shay Green (blargg)'s implied-instruction test. This mapper-0 build reports status and text through `$6000`–`$6004`.
 - `01-vbl_basics.nes` — mapper-0 PPU vblank/NMI test. `tests/ppu_rom.rs` runs it and checks for a passing result.
+- `02-vbl_set_time.nes` — mapper-0 dot-level vblank-set and PPUSTATUS suppression test.
 - `04-nmi_control.nes` — mapper-0 immediate-NMI control test, including the one-instruction enable timing case.
+- `05-nmi_timing.nes` — mapper-0 dot-level NMI instruction-boundary test.
 
 Run the existing verification examples from the repository root:
 
 ```sh
 cargo run --example verify -- roms/nestest.nes
 cargo run --release --example test_rom -- roms/01-implied.nes
+cargo run --release --example test_rom -- roms/02-vbl_set_time.nes
+cargo run --release --example test_rom -- roms/05-nmi_timing.nes
 cargo test --test ppu_rom
 ```
 
@@ -23,4 +27,6 @@ Source files:
 - https://github.com/christopherpow/nes-test-roms/blob/master/other/nestest.log
 - https://github.com/christopherpow/nes-test-roms/blob/master/instr_test-v3/rom_singles/01-implied.nes
 - https://github.com/christopherpow/nes-test-roms/blob/master/ppu_vbl_nmi/rom_singles/01-vbl_basics.nes
+- https://github.com/christopherpow/nes-test-roms/blob/master/ppu_vbl_nmi/rom_singles/02-vbl_set_time.nes
 - https://github.com/christopherpow/nes-test-roms/blob/master/ppu_vbl_nmi/rom_singles/04-nmi_control.nes
+- https://github.com/christopherpow/nes-test-roms/blob/master/ppu_vbl_nmi/rom_singles/05-nmi_timing.nes
