@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use nes_rs::Nes;
+use nes_core::Nes;
 
 const VBL_ROM: &[u8] = include_bytes!("../roms/01-vbl_basics.nes");
 const VBL_SET_TIME_ROM: &[u8] = include_bytes!("../roms/02-vbl_set_time.nes");
@@ -40,7 +40,7 @@ fn assert_rom_passes(rom: &[u8], instruction_limit: usize) {
 }
 
 fn assert_pixel(nes: &Nes, x: usize, y: usize, expected: [u8; 3]) {
-    let offset = (y * nes_rs::ppu::WIDTH + x) * 3;
+    let offset = (y * nes_core::ppu::WIDTH + x) * 3;
     let actual: [u8; 3] = nes.framebuffer()[offset..offset + 3].try_into().unwrap();
     assert_eq!(actual, expected, "pixel ({x}, {y})");
 }

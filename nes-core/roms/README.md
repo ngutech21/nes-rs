@@ -18,11 +18,11 @@ Run the existing verification examples from the repository root:
 
 ```sh
 cargo test --test cpu_rom
-cargo run --release --example test_rom -- roms/02-implied.nes
-cargo run --release --example test_rom -- roms/02-vbl_set_time.nes
-cargo run --release --example test_rom -- roms/05-nmi_timing.nes
-cargo run --release --example test_rom -- roms/sprite_hit_basics.nes
-cargo run --release --example test_rom -- roms/sprite_overflow_basics.nes
+cargo run --release --example test_rom -- nes-core/roms/02-implied.nes
+cargo run --release --example test_rom -- nes-core/roms/02-vbl_set_time.nes
+cargo run --release --example test_rom -- nes-core/roms/05-nmi_timing.nes
+cargo run --release --example test_rom -- nes-core/roms/sprite_hit_basics.nes
+cargo run --release --example test_rom -- nes-core/roms/sprite_overflow_basics.nes
 cargo test --test ppu_rom
 ```
 

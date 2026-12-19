@@ -2,23 +2,27 @@
 name = "nes-rs"
 version = "0.1.0"
 edition = "2024"
-description = "A deterministic, headless NES emulator core"
-
-[lib]
-name = "nes_rs"
-path = "src/lib.rs"
+description = "Headless NES emulator CLI"
+publish = false
 
 [[bin]]
 name = "nes-rs"
 path = "src/main.rs"
 
 [dependencies]
+nes-core = { path = "nes-core" }
 
-[lints.rust]
+[workspace]
+members = ["nes-core", "nes-wasm"]
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = "warn"
 pedantic = "warn"
 nursery = "warn"
 unwrap_used = { level = "deny", priority = 1 }
+
+[lint]
+workspace = true

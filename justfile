@@ -1,8 +1,8 @@
 lint:
-     cargo clippy --all-targets --all-features
+     cargo clippy --workspace --all-targets --all-features
 
 test:
-     cargo test
+     cargo test --workspace
 
 final-check:
      cargo fmt --all -- --check

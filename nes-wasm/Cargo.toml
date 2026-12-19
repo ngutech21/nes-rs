@@ -1,0 +1,17 @@
+[package]
+name = "nes-wasm"
+version = "0.1.0"
+edition = "2024"
+description = "WebAssembly adapter for the NES emulator core"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nes-core = { path = "../nes-core" }
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "HtmlCanvasElement", "ImageData"] }
+
+[lint]
+workspace = true

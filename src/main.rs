@@ -1,6 +1,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use nes_rs::Nes;
+use nes_core::Nes;
 use std::env;
 use std::fs;
 use std::process::ExitCode;

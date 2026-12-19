@@ -1,0 +1,13 @@
+[package]
+name = "nes-core"
+version = "0.1.0"
+edition = "2024"
+description = "A deterministic, headless NES emulator core"
+publish = false
+
+[lib]
+name = "nes_core"
+path = "src/lib.rs"
+
+[lint]
+workspace = true

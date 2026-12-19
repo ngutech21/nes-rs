@@ -1,8 +1,8 @@
-use nes_rs::Nes;
+use nes_core::Nes;
 use std::env;
 use std::fs;
 
-fn main() -> Result<(), nes_rs::cpu::CpuError> {
+fn main() -> Result<(), nes_core::cpu::CpuError> {
     let args: Vec<String> = env::args().collect();
     if args.len() != 2 {
         eprintln!("usage: cargo run --example test_rom -- <rom.nes>");

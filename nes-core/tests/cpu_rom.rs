@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use nes_rs::Nes;
+use nes_core::Nes;
 
 const CPU_ROMS: &[(&str, &[u8])] = &[
     ("01-basics", include_bytes!("../roms/01-basics.nes")),
