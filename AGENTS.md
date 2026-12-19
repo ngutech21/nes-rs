@@ -14,7 +14,7 @@
 - Focus one test with `cargo test <test_name>`, for example `cargo test bus::tests::ram_and_ppu_registers_are_mirrored`.
 - Run the headless CLI with `cargo run -- <rom.nes> [frames]`; it defaults to one frame and prints frame dimensions and hash.
 - Diagnostic examples use `cargo run --example <name> -- <rom.nes>`. Use `nes-core/roms/nestest.nes` and `nes-core/roms/01-implied.nes` for the CPU checks; see `nes-core/roms/README.md` for sources and verification commands.
-- Baseline `cargo test --workspace` passes, with two existing `nes-core/src/ppu.rs` warnings: `unused_assignments` and `dead_code`.
+- Baseline `cargo test --workspace` passes and `cargo clippy --workspace --all-targets --all-features` is warning-free.
 - After completing a task, run `just final-check` to verify formatting, Clippy, and tests.
 - Build the browser bundle with `just build-web`; `just run-web` also serves `web/` at http://localhost:8080.
 
