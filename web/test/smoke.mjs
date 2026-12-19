@@ -106,6 +106,19 @@ await page.reload();
 const second = await bootAndHash();
 check('rendering is deterministic across reloads', first.hash === second.hash, `hash=${first.hash}`);
 
+const sampleStream = await page.evaluate(async (bytes) => {
+  const { Emulator } = await import('/pkg/nes_wasm.js');
+  const emulator = new Emulator();
+  emulator.load_rom(new Uint8Array(bytes));
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 240;
+  emulator.render(canvas);
+  const samples = emulator.audio_samples();
+  return samples instanceof Int16Array && samples.length > 0;
+}, Array.from(await readFile(romPath)));
+check('render returns an audio sample stream', sampleStream);
+
 const buttons = await page.evaluate(async () => {
   const { Emulator } = await import('/pkg/nes_wasm.js');
   const emulator = new Emulator();

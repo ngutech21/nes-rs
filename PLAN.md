@@ -47,9 +47,9 @@ Status as of 2026-12-19:
 | 1. Core Skeleton and ROM Loading | Done |
 | 2. CPU | Implementation and official-opcode instruction-ROM validation done |
 | 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
-| 4. Input and Audio | Input done; APU pulse/triangle/noise channels and frame sequencer done (DMC deferred) |
+| 4. Input and Audio | Input done; APU pulse/triangle/noise channels, frame sequencer, and audio-rate sample queue done (DMC deferred) |
 | 5. Compatibility and Persistence | Not started |
-| 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video + input); browser smoke tests done; audio pending |
+| 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video, audio, input); browser smoke tests done |
 
 ### 1. Core Skeleton and ROM Loading
 
@@ -77,7 +77,7 @@ Status as of 2026-12-19:
 #### Current next steps
 
 1. **Refine timing after tests:** address remaining dot-level scrolling and sprite-evaluation edge cases if a test ROM exposes them.
-2. **Add the DMC and an audio adapter** when a target game or frontend needs audio.
+2. **Add the DMC** when a target game needs it; the audio adapter and browser playback are done.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
@@ -104,7 +104,7 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 57 unit tests (including 12 APU tests), 16 official-opcode CPU ROMs, and 8 PPU integration tests.
+Current status: `just final-check` passes with 59 unit tests (including 14 APU tests), 16 official-opcode CPU ROMs, and 8 PPU integration tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
 - [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.
@@ -113,7 +113,7 @@ Current status: `just final-check` passes with 57 unit tests (including 12 APU t
 - [x] Headless integration coverage that boots a ROM and checks frames through `Nes::run_frame()`.
 - [x] Deterministic frame-hash integration checks for booted ROMs.
 - [x] WASM adapter: host-side unit tests (key mapping, RGB→RGBA), `wasm-pack build --target web --no-opt` bundle in `web/pkg` (installed `wasm-opt` cannot parse the current output).
-- [x] Browser smoke tests (`web/test/smoke.mjs`, run via `just test-web`): ROM load rejection, deterministic rendering, and controller input against the built WASM bundle.
+- [x] Browser smoke tests (`web/test/smoke.mjs`, run via `just test-web`): ROM load rejection, deterministic rendering, audio sample stream, and controller input against the built WASM bundle.
 
 ## Definition of Done
 

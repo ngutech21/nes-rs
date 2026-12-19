@@ -1,6 +1,7 @@
 // 2A03 APU: two pulse channels, triangle, noise, and the frame sequencer.
-// The DMC and audio mixing/playback are deliberately left to an audio adapter;
-// adapters read per-channel output levels via `channel_levels`.
+// The DMC is deliberately left to an audio adapter; adapters read per-channel
+// output levels via `channel_levels`, or drain the audio-rate level queue the
+// clock records via `take_samples`. Mixing and playback stay in the adapter.
 //
 // Hardware reference: nesdev.org/wiki/APU (NTSC timing).
 
@@ -26,6 +27,13 @@ const DUTY: [[u8; 8]; 4] = [
 /// APU cycles (CPU/2) at which each frame sequencer step fires, NTSC.
 /// The freerun sequence uses the first four; external synchronization adds a fifth.
 const SEQ_STEPS: [u32; 5] = [3728, 7456, 11185, 14914, 18640];
+
+/// Audio samples recorded per second, and the rounded NTSC CPU clock they derive from.
+const SAMPLE_RATE: u32 = 44_100;
+const CPU_CLOCK: u32 = 1_789_773;
+
+// shortcut: bounded queue drops audio when an adapter falls behind; raise it if a frontend needs deeper buffering.
+const SAMPLE_QUEUE_LIMIT: usize = 4096;
 
 #[derive(Clone)]
 struct Envelope {
@@ -340,6 +348,9 @@ pub struct Apu {
     ext_sync: bool,
     frame_irq: bool,
     irq_pending: bool,
+    // CPU cycles toward the next audio-rate sample, and the recorded queue.
+    sample_phase: u32,
+    samples: Vec<[u8; 4]>,
 }
 
 impl Apu {
@@ -356,10 +367,12 @@ impl Apu {
             ext_sync: false,
             frame_irq: false,
             irq_pending: false,
+            sample_phase: 0,
+            samples: Vec::new(),
         }
     }
 
-    pub const fn reset(&mut self) {
+    pub fn reset(&mut self) {
         *self = Self::new();
     }
 
@@ -491,6 +504,14 @@ impl Apu {
 
     pub fn clock(&mut self, cpu_cycles: u32) {
         for _ in 0..cpu_cycles {
+            self.sample_phase += SAMPLE_RATE;
+            while self.sample_phase >= CPU_CLOCK {
+                self.sample_phase -= CPU_CLOCK;
+                if self.samples.len() < SAMPLE_QUEUE_LIMIT {
+                    let levels = self.channel_levels();
+                    self.samples.push(levels);
+                }
+            }
             self.triangle.tick();
             self.half_cycle = !self.half_cycle;
             if self.half_cycle {
@@ -502,6 +523,11 @@ impl Apu {
             self.noise.tick();
             self.seq_tick();
         }
+    }
+
+    /// Drains the audio-rate channel-level queue recorded by [`Self::clock`].
+    pub fn take_samples(&mut self) -> Vec<[u8; 4]> {
+        std::mem::take(&mut self.samples)
     }
 
     pub const fn take_irq(&mut self) -> bool {
@@ -776,5 +802,28 @@ mod tests {
         apu.noise.shift = 0x0040;
         apu.clock(4);
         assert_eq!(apu.noise.shift, 0x4020);
+    }
+
+    #[test]
+    fn sample_queue_records_levels_at_audio_rate_and_drains() {
+        let mut apu = Apu::new();
+        // Constant volume 15, 12.5% duty, period 8: audible once per duty cycle.
+        apu.write_reg(0x4000, 0x3F);
+        apu.write_reg(0x4002, 0x08);
+        apu.write_reg(0x4003, 0xF8);
+        apu.write_reg(0x4015, 0x01);
+        apu.clock(1_000);
+        let samples = apu.take_samples();
+        // 1000 CPU cycles is about 24 samples at 44.1 kHz.
+        assert!((20..30).contains(&samples.len()));
+        assert!(samples.iter().any(|levels| levels[0] > 0));
+        assert_eq!(apu.take_samples(), [] as [[u8; 4]; 0]);
+    }
+
+    #[test]
+    fn sample_queue_stays_bounded_when_undrained() {
+        let mut apu = Apu::new();
+        apu.clock(1_000_000);
+        assert_eq!(apu.take_samples().len(), SAMPLE_QUEUE_LIMIT);
     }
 }

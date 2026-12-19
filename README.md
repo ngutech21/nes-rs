@@ -15,9 +15,9 @@ hashes.
 | CPU | Official 6502 instructions, interrupts, cycle counts — validated against 16 Blargg v5 single-instruction test ROMs |
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
-| Audio | APU pulse, triangle, and noise channels (DMC deferred; no browser audio output yet) |
+| Audio | APU pulse, triangle, noise + frame sequencer with an audio-rate sample queue; browser playback via WASM (DMC deferred) |
 | Cartridge | iNES mapper 0 / NROM only |
-| Frontend | Headless CLI + WASM browser shell (video + keyboard input) |
+| Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
 
@@ -62,7 +62,7 @@ parse the emitted wasm; the bundle is ~80 KB unoptimized.
 ## Develop
 
 ```sh
-cargo test --workspace     # 70 tests: unit tests, ROM integrations, golden hashes
+cargo test --workspace     # 73 tests: unit tests, ROM integrations, golden hashes
 just final-check           # fmt + clippy + tests
 just test-web              # browser smoke tests (builds the WASM bundle first)
 ```

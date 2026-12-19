@@ -1,3 +1,5 @@
+#[cfg(target_arch = "wasm32")]
+use js_sys::Int16Array;
 use nes_core::Nes;
 use nes_core::input::Buttons;
 use nes_core::ppu::Frame;
@@ -34,7 +36,8 @@ impl Emulator {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
-    /// Runs one frame and blits it to the canvas.
+    /// Runs one frame and blits it to the canvas. Call
+    /// [`Self::audio_samples`] afterwards to drain the frame's audio.
     ///
     /// # Errors
     /// Returns a JS error when the frame fails, the canvas has no 2d context,
@@ -58,8 +61,19 @@ impl Emulator {
         Ok(())
     }
 
-    /// Player 1 controller bits currently held, for tests and debugging.
+    /// Drains the frame's mixed audio samples as mono i16 (unipolar
+    /// amplitude). Call after [`Self::render`]. Web-only: the sample mix uses
+    /// js-sys, which does not compile for host targets.
+    #[cfg(target_arch = "wasm32")]
     #[must_use]
+    pub fn audio_samples(&mut self) -> Int16Array {
+        Int16Array::new_from_slice(&mix(&self.nes.bus.apu.take_samples()))
+    }
+
+    /// Player 1 controller bits currently held, for tests and debugging.
+    // wasm-bindgen only supports non-const exported functions.
+    #[must_use]
+    #[allow(clippy::missing_const_for_fn)]
     pub fn buttons(&self) -> u8 {
         self.buttons
     }
@@ -117,6 +131,19 @@ fn to_rgba(frame: &Frame) -> Vec<u8> {
     rgba
 }
 
+/// Simple unipolar linear mix of per-channel levels (hardware blends nonlinearly).
+// Used only by the wasm-only `audio_samples`; the host test below still covers it.
+// Four levels of 15 scaled by 546 top out at 32_760, inside i16 range.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[allow(clippy::cast_possible_truncation)]
+fn mix(levels: &[[u8; 4]]) -> Vec<i16> {
+    levels
+        .iter()
+        .map(|levels| levels.iter().copied().map(i32::from).sum::<i32>() * 546)
+        .map(|sample| sample as i16)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +185,10 @@ mod tests {
             hash: 0,
         };
         assert_eq!(to_rgba(&frame), vec![1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn mixes_channel_levels_to_full_scale_i16() {
+        assert_eq!(mix(&[[0, 0, 0, 0], [15, 15, 15, 15]]), vec![0, 32_760]);
     }
 }
