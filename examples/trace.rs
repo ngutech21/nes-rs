@@ -1,12 +1,16 @@
 use nes_rs::Nes;
 use std::env;
+use std::error::Error;
 use std::fs;
 
-fn main() -> Result<(), nes_rs::cpu::CpuError> {
+fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().collect();
-    let rom = fs::read(&args[1]).expect("read ROM");
-    let count: usize = args.get(2).map_or(100, |v| v.parse().unwrap());
-    let mut nes = Nes::from_rom(&rom).expect("load ROM");
+    let rom = fs::read(&args[1])?;
+    let count: usize = match args.get(2) {
+        Some(value) => value.parse()?,
+        None => 100,
+    };
+    let mut nes = Nes::from_rom(&rom)?;
     nes.cpu.pc = 0xC000;
     for _ in 0..count {
         let pc = nes.cpu.pc;

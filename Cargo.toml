@@ -14,7 +14,11 @@ path = "src/main.rs"
 
 [dependencies]
 
+[lints.rust]
+unsafe_code = "forbid"
+
 [lints.clippy]
 all = "warn"
 pedantic = "warn"
 nursery = "warn"
+unwrap_used = { level = "deny", priority = 1 }

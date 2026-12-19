@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use nes_rs::Nes;
 
 const VBL_ROM: &[u8] = include_bytes!("../roms/01-vbl_basics.nes");

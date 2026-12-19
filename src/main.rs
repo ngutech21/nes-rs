@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use nes_rs::Nes;
 use std::env;
 use std::fs;
