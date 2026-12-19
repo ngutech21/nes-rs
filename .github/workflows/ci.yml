@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 env:
@@ -23,6 +23,26 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features
       - name: Test
         run: cargo test --workspace
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/test/package-lock.json
+      - name: Install just and wasm-pack
+        run: cargo install just wasm-pack
+      - name: Install Chromium for the smoke test
+        working-directory: web/test
+        run: npm ci && npx playwright-core install --with-deps chromium
+      - run: just test-web
 
   actionlint:
     runs-on: ubuntu-latest

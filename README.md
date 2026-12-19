@@ -1,5 +1,7 @@
 # nes-rs
 
+[![CI](https://img.shields.io/github/actions/workflow/status/ngutech21/nes-rs/ci.yml?branch=master)](https://github.com/ngutech21/nes-rs/actions/workflows/ci.yml)
+
 A deterministic NES emulator in modern Rust: a headless, dependency-free core, a
 CLI that renders frames and prints deterministic hashes, and a WebAssembly
 frontend that runs the same core in the browser.
