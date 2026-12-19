@@ -47,7 +47,7 @@ Status as of 2026-12-19:
 | 1. Core Skeleton and ROM Loading | Done |
 | 2. CPU | Implementation and official-opcode instruction-ROM validation done |
 | 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
-| 4. Input and Audio | Input done; APU pending |
+| 4. Input and Audio | Input done; APU pulse/triangle/noise channels and frame sequencer done (DMC deferred) |
 | 5. Compatibility and Persistence | Not started |
 | 6. Browser/WebAssembly Frontend | Not started |
 
@@ -77,7 +77,7 @@ Status as of 2026-12-19:
 #### Current next steps
 
 1. **Refine timing after tests:** address remaining dot-level scrolling and sprite-evaluation edge cases if a test ROM exposes them.
-2. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
+2. **Add the DMC and an audio adapter** when a target game or frontend needs audio.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
@@ -104,7 +104,7 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 47 unit tests, 16 official-opcode CPU ROMs, and 8 PPU integration tests.
+Current status: `just final-check` passes with 57 unit tests (including 12 APU tests), 16 official-opcode CPU ROMs, and 8 PPU integration tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
 - [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.
