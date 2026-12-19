@@ -66,8 +66,10 @@ impl Nes {
         if self.bus.ppu.take_nmi_for_cpu() {
             self.cpu.request_nmi();
         }
-        if self.bus.apu.take_irq() {
+        if self.bus.apu.irq_asserted() {
             self.cpu.request_irq();
+        } else {
+            self.cpu.clear_irq();
         }
         Ok(total)
     }

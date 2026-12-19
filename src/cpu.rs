@@ -86,6 +86,10 @@ impl Cpu {
         self.irq_pending = true;
     }
 
+    pub(crate) const fn clear_irq(&mut self) {
+        self.irq_pending = false;
+    }
+
     fn read16(bus: &mut Bus, addr: u16) -> u16 {
         let low = u16::from(bus.read(addr));
         let high = u16::from(bus.read(addr.wrapping_add(1)));

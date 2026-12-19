@@ -45,7 +45,7 @@ Status as of 2026-12-19:
 | Phase | Status |
 | --- | --- |
 | 1. Core Skeleton and ROM Loading | Done |
-| 2. CPU | Implementation done; instruction-ROM validation pending |
+| 2. CPU | Implementation and official-opcode instruction-ROM validation done |
 | 3. PPU | Mostly implemented; rendering ROM coverage and remaining timing work pending |
 | 4. Input and Audio | Input done; APU pending |
 | 5. Compatibility and Persistence | Not started |
@@ -76,11 +76,10 @@ Status as of 2026-12-19:
 
 #### Current next steps
 
-1. **Finish CPU validation:** add and run official-opcode-only instruction ROM coverage. The bundled `nestest.nes` and `01-implied.nes` runs currently stop on deferred undocumented opcodes `0x04` and `0x1A`; do not implement undocumented opcodes unless the compatibility target changes.
-2. **Finish PPU verification:** add rendering test-ROM coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow. Golden-frame and deterministic-hash unit tests already exist.
-3. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
-4. **Add headless integration coverage:** boot a ROM and produce a deterministic frame through `Nes::run_frame()`.
-5. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
+1. **Finish PPU verification:** add rendering test-ROM coverage for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow. Golden-frame and deterministic-hash unit tests already exist.
+2. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
+3. **Add headless integration coverage:** boot a ROM and produce a deterministic frame through `Nes::run_frame()`.
+4. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
@@ -107,10 +106,10 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 43 unit tests and 4 PPU ROM tests.
+Current status: `just final-check` passes with 43 unit tests, 16 official-opcode CPU ROMs, and 4 PPU ROM tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
-- [ ] Official-opcode-only CPU instruction-test ROM coverage; the bundled CPU ROM runs currently require deferred undocumented opcodes.
+- [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.
 - [x] PPU vblank/NMI test ROMs and deterministic frame hashes.
 - [ ] PPU rendering test ROMs for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
 - [ ] Headless integration tests that boot a ROM and produce frames without a frontend.

@@ -60,6 +60,7 @@ impl Apu {
             status |= 0x40;
         }
         self.frame_irq = false;
+        self.irq_pending = false;
         status
     }
 
@@ -81,6 +82,11 @@ impl Apu {
         let pending = self.irq_pending;
         self.irq_pending = false;
         pending
+    }
+
+    #[must_use]
+    pub const fn irq_asserted(&self) -> bool {
+        self.frame_irq
     }
 }
 
@@ -106,11 +112,15 @@ mod tests {
     }
 
     #[test]
-    fn frame_irq_is_pending_only_until_taken() {
+    fn frame_irq_stays_asserted_until_status_is_read() {
         let mut apu = Apu::new();
         apu.write_reg(0x4017, 0);
         apu.clock(29_780);
+        assert!(apu.irq_asserted());
         assert!(apu.take_irq());
         assert!(!apu.take_irq());
+        assert!(apu.irq_asserted());
+        apu.read_status();
+        assert!(!apu.irq_asserted());
     }
 }
