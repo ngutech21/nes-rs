@@ -39,6 +39,11 @@ jobs:
           cache-dependency-path: web/test/package-lock.json
       - name: Install just and wasm-pack
         run: cargo install just wasm-pack
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/test/package-lock.json') }}
       - name: Install Chromium for the smoke test
         working-directory: web/test
         run: npm ci && npx playwright-core install --with-deps chromium
