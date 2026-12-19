@@ -9,8 +9,8 @@ final-check:
      just lint
      just test
 
-web-build:
+build-web:
      cd nes-wasm && wasm-pack build --target web --out-dir ../web/pkg --no-opt
 
-web-serve: web-build
+run-web: build-web
      cd web && python3 -m http.server 8080
