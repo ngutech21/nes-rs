@@ -13,17 +13,37 @@ fn main() -> Result<(), nes_rs::cpu::CpuError> {
     for instruction in 0..10_000_000 {
         if instruction % 1000 == 0 {
             let status = nes.read_memory(0x6000);
-            let signature = [nes.read_memory(0x6001), nes.read_memory(0x6002), nes.read_memory(0x6003)];
+            let signature = [
+                nes.read_memory(0x6001),
+                nes.read_memory(0x6002),
+                nes.read_memory(0x6003),
+            ];
             if signature == [0xDE, 0xB0, 0x61] && status != 0x80 {
                 let mut text = Vec::new();
                 for addr in 0x6004..=0x7FFF {
                     let byte = nes.read_memory(addr);
-                    if byte == 0 { break; }
+                    if byte == 0 {
+                        break;
+                    }
                     text.push(byte);
                 }
-                let checksum = [nes.read_memory(0x12), nes.read_memory(0x13), nes.read_memory(0x14), nes.read_memory(0x15)];
-                println!("instruction {instruction}: status={status:02X} text={} checksum={:02X}{:02X}{:02X}{:02X}", String::from_utf8_lossy(&text), checksum[3], checksum[2], checksum[1], checksum[0]);
-                if status == 0 { return Ok(()); }
+                let checksum = [
+                    nes.read_memory(0x12),
+                    nes.read_memory(0x13),
+                    nes.read_memory(0x14),
+                    nes.read_memory(0x15),
+                ];
+                println!(
+                    "instruction {instruction}: status={status:02X} text={} checksum={:02X}{:02X}{:02X}{:02X}",
+                    String::from_utf8_lossy(&text),
+                    checksum[3],
+                    checksum[2],
+                    checksum[1],
+                    checksum[0]
+                );
+                if status == 0 {
+                    return Ok(());
+                }
                 std::process::exit(1);
             }
         }
@@ -31,8 +51,26 @@ fn main() -> Result<(), nes_rs::cpu::CpuError> {
     }
     let pc = nes.cpu.pc;
     let status = nes.read_memory(0x6000);
-    let signature = [nes.read_memory(0x6001), nes.read_memory(0x6002), nes.read_memory(0x6003)];
-    let checksum = [nes.read_memory(0x12), nes.read_memory(0x13), nes.read_memory(0x14), nes.read_memory(0x15)];
-    println!("timeout: pc={pc:04X} status={status:02X} signature={:02X} {:02X} {:02X} checksum={:02X}{:02X}{:02X}{:02X}", signature[0], signature[1], signature[2], checksum[3], checksum[2], checksum[1], checksum[0]);
+    let signature = [
+        nes.read_memory(0x6001),
+        nes.read_memory(0x6002),
+        nes.read_memory(0x6003),
+    ];
+    let checksum = [
+        nes.read_memory(0x12),
+        nes.read_memory(0x13),
+        nes.read_memory(0x14),
+        nes.read_memory(0x15),
+    ];
+    println!(
+        "timeout: pc={pc:04X} status={status:02X} signature={:02X} {:02X} {:02X} checksum={:02X}{:02X}{:02X}{:02X}",
+        signature[0],
+        signature[1],
+        signature[2],
+        checksum[3],
+        checksum[2],
+        checksum[1],
+        checksum[0]
+    );
     std::process::exit(2)
 }

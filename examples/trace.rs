@@ -11,7 +11,10 @@ fn main() -> Result<(), nes_rs::cpu::CpuError> {
     for _ in 0..count {
         let pc = nes.cpu.pc;
         let opcode = nes.read_memory(pc);
-        println!("{:04X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}", pc, opcode, nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp);
+        println!(
+            "{:04X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
+            pc, opcode, nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp
+        );
         nes.step()?;
     }
     Ok(())

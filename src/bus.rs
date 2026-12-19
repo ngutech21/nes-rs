@@ -145,7 +145,8 @@ impl Bus {
         if cpu_cycles & 1 != 0 {
             self.cpu_cycle_parity = !self.cpu_cycle_parity;
         }
-        self.ppu.advance(cpu_cycles.saturating_mul(3), &mut self.cartridge);
+        self.ppu
+            .advance(cpu_cycles.saturating_mul(3), &mut self.cartridge);
         self.apu.clock(cpu_cycles);
     }
 }

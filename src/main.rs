@@ -42,7 +42,10 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        println!("frame {index}: {}x{} hash={:016x}", frame.width, frame.height, frame.hash);
+        println!(
+            "frame {index}: {}x{} hash={:016x}",
+            frame.width, frame.height, frame.hash
+        );
     }
     ExitCode::SUCCESS
 }

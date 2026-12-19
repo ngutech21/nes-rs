@@ -13,14 +13,70 @@ pub struct Frame {
 
 // A commonly used NTSC NES palette. Keeping it here makes frame output deterministic.
 const PALETTE: [[u8; 3]; 64] = [
-    [84, 84, 84], [0, 30, 116], [8, 16, 144], [48, 0, 136], [68, 0, 100], [92, 0, 48], [84, 4, 0], [60, 24, 0],
-    [32, 42, 0], [8, 58, 0], [0, 64, 0], [0, 60, 0], [0, 50, 60], [0, 0, 0], [0, 0, 0], [0, 0, 0],
-    [188, 188, 188], [0, 120, 244], [48, 60, 244], [112, 24, 244], [176, 0, 236], [228, 0, 136], [228, 32, 0], [204, 60, 0],
-    [120, 70, 0], [32, 120, 0], [8, 134, 0], [0, 134, 0], [0, 132, 24], [0, 112, 112], [0, 0, 0], [0, 0, 0],
-    [236, 236, 236], [76, 154, 236], [120, 124, 236], [176, 98, 236], [228, 84, 236], [236, 88, 180], [236, 106, 76], [228, 136, 20],
-    [160, 90, 0], [104, 150, 0], [56, 184, 0], [0, 194, 0], [0, 184, 56], [0, 168, 168], [0, 0, 0], [0, 0, 0],
-    [236, 236, 236], [168, 204, 236], [188, 188, 236], [212, 178, 236], [236, 174, 236], [236, 174, 212], [236, 180, 176], [228, 196, 144],
-    [204, 160, 120], [180, 184, 120], [168, 204, 120], [168, 224, 144], [160, 228, 160], [160, 228, 204], [160, 200, 200], [0, 0, 0],
+    [84, 84, 84],
+    [0, 30, 116],
+    [8, 16, 144],
+    [48, 0, 136],
+    [68, 0, 100],
+    [92, 0, 48],
+    [84, 4, 0],
+    [60, 24, 0],
+    [32, 42, 0],
+    [8, 58, 0],
+    [0, 64, 0],
+    [0, 60, 0],
+    [0, 50, 60],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [188, 188, 188],
+    [0, 120, 244],
+    [48, 60, 244],
+    [112, 24, 244],
+    [176, 0, 236],
+    [228, 0, 136],
+    [228, 32, 0],
+    [204, 60, 0],
+    [120, 70, 0],
+    [32, 120, 0],
+    [8, 134, 0],
+    [0, 134, 0],
+    [0, 132, 24],
+    [0, 112, 112],
+    [0, 0, 0],
+    [0, 0, 0],
+    [236, 236, 236],
+    [76, 154, 236],
+    [120, 124, 236],
+    [176, 98, 236],
+    [228, 84, 236],
+    [236, 88, 180],
+    [236, 106, 76],
+    [228, 136, 20],
+    [160, 90, 0],
+    [104, 150, 0],
+    [56, 184, 0],
+    [0, 194, 0],
+    [0, 184, 56],
+    [0, 168, 168],
+    [0, 0, 0],
+    [0, 0, 0],
+    [236, 236, 236],
+    [168, 204, 236],
+    [188, 188, 236],
+    [212, 178, 236],
+    [236, 174, 236],
+    [236, 174, 212],
+    [236, 180, 176],
+    [228, 196, 144],
+    [204, 160, 120],
+    [180, 184, 120],
+    [168, 204, 120],
+    [168, 224, 144],
+    [160, 228, 160],
+    [160, 228, 204],
+    [160, 200, 200],
+    [0, 0, 0],
 ];
 
 pub struct Ppu {
@@ -148,7 +204,11 @@ impl Ppu {
 
     fn palette_read(&self, addr: u16) -> u8 {
         let value = self.palette[Self::palette_index(addr)] & 0x3F;
-        if self.mask & 0x01 != 0 { value & 0x30 } else { value }
+        if self.mask & 0x01 != 0 {
+            value & 0x30
+        } else {
+            value
+        }
     }
 
     fn nametable_index(addr: u16, mirroring: Mirroring) -> usize {
@@ -208,7 +268,11 @@ impl Ppu {
             }
             4 => {
                 let value = self.oam[self.oam_addr as usize];
-                if self.oam_addr & 3 == 2 { value & 0xE3 } else { value }
+                if self.oam_addr & 3 == 2 {
+                    value & 0xE3
+                } else {
+                    value
+                }
             }
             7 => {
                 let addr = self.v & 0x3FFF;
@@ -327,7 +391,8 @@ impl Ppu {
         let within_x = pixel & 7;
         let nt_addr = 0x2000 | (table << 10) | ((coarse_y * 32 + tile_x) as u16);
         let tile = self.read_memory(nt_addr, cart);
-        let attr_addr = 0x2000 | (table << 10) | 0x03C0 | (((coarse_y / 4) * 8 + tile_x / 4) as u16);
+        let attr_addr =
+            0x2000 | (table << 10) | 0x03C0 | (((coarse_y / 4) * 8 + tile_x / 4) as u16);
         let attr = self.read_memory(attr_addr, cart);
         let shift = ((coarse_y & 2) << 1) | (tile_x & 2);
         let palette_high = (attr >> shift) & 3;
@@ -427,9 +492,15 @@ impl Ppu {
                     row = (height - 1) as usize - row;
                 }
                 let (pattern_base, tile_index) = if height == 16 {
-                    (((tile & 1) as u16) * 0x1000, (tile & 0xFE) as u16 + (row / 8) as u16)
+                    (
+                        ((tile & 1) as u16) * 0x1000,
+                        (tile & 0xFE) as u16 + (row / 8) as u16,
+                    )
                 } else {
-                    (if self.control & 0x08 != 0 { 0x1000 } else { 0 }, tile as u16)
+                    (
+                        if self.control & 0x08 != 0 { 0x1000 } else { 0 },
+                        tile as u16,
+                    )
                 };
                 let row_in_tile = row & 7;
                 let pattern_addr = pattern_base | (tile_index * 16 + row_in_tile as u16);
@@ -502,7 +573,8 @@ impl Ppu {
         }
         if rendering && (visible || pre_render) {
             if self.dot >= 8 && self.dot <= 256 && self.dot % 8 == 0
-                || self.dot == 328 || self.dot == 336
+                || self.dot == 328
+                || self.dot == 336
             {
                 self.increment_x();
             }
@@ -820,7 +892,10 @@ mod tests {
             ppu.write_oam(sprite * 4, 0);
             ppu.write_oam(sprite * 4 + 1, 2);
             ppu.write_oam(sprite * 4 + 2, if sprite == 0 { 0x20 } else { 0 });
-            ppu.write_oam(sprite * 4 + 3, if sprite == 0 { 4 } else { (sprite * 8) as u8 });
+            ppu.write_oam(
+                sprite * 4 + 3,
+                if sprite == 0 { 4 } else { (sprite * 8) as u8 },
+            );
         }
         ppu.write_reg(1, 0x1e, &mut cart);
         ppu.v = 4;
@@ -852,7 +927,11 @@ mod tests {
 
     #[test]
     fn nametable_mirroring_modes_and_3000_mirror() {
-        for mirroring in [Mirroring::Horizontal, Mirroring::Vertical, Mirroring::FourScreen] {
+        for mirroring in [
+            Mirroring::Horizontal,
+            Mirroring::Vertical,
+            Mirroring::FourScreen,
+        ] {
             let mut ppu = Ppu::new();
             let mut cart = cartridge(mirroring);
             write_vram(&mut ppu, &mut cart, 0x2000, 0x10);
@@ -888,7 +967,11 @@ mod tests {
 
     #[test]
     fn nametable_3000_mirror_covers_whole_range() {
-        for mirroring in [Mirroring::Horizontal, Mirroring::Vertical, Mirroring::FourScreen] {
+        for mirroring in [
+            Mirroring::Horizontal,
+            Mirroring::Vertical,
+            Mirroring::FourScreen,
+        ] {
             let mut ppu = Ppu::new();
             let mut cart = cartridge(mirroring);
             for offset in 0..=0x0EFFu16 {

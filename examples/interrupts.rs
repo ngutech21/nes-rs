@@ -7,24 +7,32 @@ fn main() -> Result<(), nes_rs::cpu::CpuError> {
     let rom = fs::read(&args[1]).expect("read ROM");
     let mut nes = Nes::from_rom(&rom).expect("load ROM");
     let prg = &rom[16..];
-    let nmi = u16::from_le_bytes([prg[prg.len()-6], prg[prg.len()-5]]);
-    let irq = u16::from_le_bytes([prg[prg.len()-2], prg[prg.len()-1]]);
+    let nmi = u16::from_le_bytes([prg[prg.len() - 6], prg[prg.len() - 5]]);
+    let irq = u16::from_le_bytes([prg[prg.len() - 2], prg[prg.len() - 1]]);
     println!("vectors nmi={nmi:04X} irq={irq:04X}");
     let mut slots = 0;
     for instruction in 0..500_000 {
         let pc = nes.cpu.pc;
         if pc == nmi || pc == irq {
-            println!("interrupt at {instruction}: pc={pc:04X} A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X}", nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp);
+            println!(
+                "interrupt at {instruction}: pc={pc:04X} A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X}",
+                nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp
+            );
         }
         if pc == 0x03A0 {
             slots += 1;
             if slots <= 3 || slots % 100 == 0 {
                 let opcode = nes.read_memory(pc);
-                println!("slot {slots} at {instruction}: A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X} op={:02X}", nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp, opcode);
+                println!(
+                    "slot {slots} at {instruction}: A={:02X} X={:02X} Y={:02X} P={:02X} S={:02X} op={:02X}",
+                    nes.cpu.a, nes.cpu.x, nes.cpu.y, nes.cpu.status, nes.cpu.sp, opcode
+                );
             }
         }
         nes.step()?;
-        if nes.read_memory(0x6000) != 0x80 && nes.read_memory(0x6001) == 0xDE { break; }
+        if nes.read_memory(0x6000) != 0x80 && nes.read_memory(0x6001) == 0xDE {
+            break;
+        }
     }
     Ok(())
 }

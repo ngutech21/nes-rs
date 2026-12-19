@@ -55,7 +55,9 @@ impl Cartridge {
             return Err(CartridgeError("missing PRG ROM".into()));
         }
         if chr_pages > 1 {
-            return Err(CartridgeError(format!("invalid NROM CHR size: {chr_pages} pages")));
+            return Err(CartridgeError(format!(
+                "invalid NROM CHR size: {chr_pages} pages"
+            )));
         }
         let trainer = if flags6 & 0x04 != 0 { 512 } else { 0 };
         let prg_start = 16 + trainer;
