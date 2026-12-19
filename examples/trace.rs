@@ -5,7 +5,7 @@ use std::fs;
 fn main() -> Result<(), nes_rs::cpu::CpuError> {
     let args: Vec<String> = env::args().collect();
     let rom = fs::read(&args[1]).expect("read ROM");
-    let count: usize = args.get(2).map(|v| v.parse().unwrap()).unwrap_or(100);
+    let count: usize = args.get(2).map_or(100, |v| v.parse().unwrap());
     let mut nes = Nes::from_rom(&rom).expect("load ROM");
     nes.cpu.pc = 0xC000;
     for _ in 0..count {

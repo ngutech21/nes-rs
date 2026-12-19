@@ -54,7 +54,8 @@ pub struct Cpu {
 }
 
 impl Cpu {
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             a: 0,
             x: 0,
@@ -74,26 +75,26 @@ impl Cpu {
         self.pc = Self::read16(bus, 0xFFFC);
         self.nmi_pending = false;
         self.irq_pending = false;
-        self.cycles = RESET_CYCLES as u64;
+        self.cycles = u64::from(RESET_CYCLES);
     }
 
-    pub fn request_nmi(&mut self) {
+    pub const fn request_nmi(&mut self) {
         self.nmi_pending = true;
     }
 
-    pub fn request_irq(&mut self) {
+    pub const fn request_irq(&mut self) {
         self.irq_pending = true;
     }
 
     fn read16(bus: &mut Bus, addr: u16) -> u16 {
-        let low = bus.read(addr) as u16;
-        let high = bus.read(addr.wrapping_add(1)) as u16;
+        let low = u16::from(bus.read(addr));
+        let high = u16::from(bus.read(addr.wrapping_add(1)));
         low | high << 8
     }
 
     fn read16_zero_page(bus: &mut Bus, addr: u8) -> u16 {
-        let low = bus.read(addr as u16) as u16;
-        let high = bus.read((addr.wrapping_add(1)) as u16) as u16;
+        let low = u16::from(bus.read(u16::from(addr)));
+        let high = u16::from(bus.read(u16::from(addr.wrapping_add(1))));
         low | high << 8
     }
 
@@ -104,43 +105,44 @@ impl Cpu {
     }
 
     fn fetch16(&mut self, bus: &mut Bus) -> u16 {
-        let low = self.fetch(bus) as u16;
-        let high = self.fetch(bus) as u16;
+        let low = u16::from(self.fetch(bus));
+        let high = u16::from(self.fetch(bus));
         low | high << 8
     }
 
     fn push(&mut self, bus: &mut Bus, value: u8) {
-        bus.write(0x0100 | self.sp as u16, value);
+        bus.write(0x0100 | u16::from(self.sp), value);
         self.sp = self.sp.wrapping_sub(1);
     }
 
     fn pop(&mut self, bus: &mut Bus) -> u8 {
         self.sp = self.sp.wrapping_add(1);
-        bus.read(0x0100 | self.sp as u16)
+        bus.read(0x0100 | u16::from(self.sp))
     }
 
     fn push16(&mut self, bus: &mut Bus, value: u16) {
-        self.push(bus, (value >> 8) as u8);
-        self.push(bus, value as u8);
+        let [high, low] = value.to_be_bytes();
+        self.push(bus, high);
+        self.push(bus, low);
     }
 
     fn pop16(&mut self, bus: &mut Bus) -> u16 {
-        let low = self.pop(bus) as u16;
-        let high = self.pop(bus) as u16;
+        let low = u16::from(self.pop(bus));
+        let high = u16::from(self.pop(bus));
         low | high << 8
     }
 
-    fn set_zn(&mut self, value: u8) {
+    const fn set_zn(&mut self, value: u8) {
         self.status = (self.status & !(ZERO | NEGATIVE))
             | if value == 0 { ZERO } else { 0 }
             | if value & 0x80 != 0 { NEGATIVE } else { 0 };
     }
 
-    fn flag(&self, flag: u8) -> bool {
+    const fn flag(&self, flag: u8) -> bool {
         self.status & flag != 0
     }
 
-    fn set_flag(&mut self, flag: u8, value: bool) {
+    const fn set_flag(&mut self, flag: u8, value: bool) {
         if value {
             self.status |= flag;
         } else {
@@ -155,17 +157,17 @@ impl Cpu {
                 self.pc = self.pc.wrapping_add(1);
                 (addr, false)
             }
-            Mode::ZeroPage => (self.fetch(bus) as u16, false),
-            Mode::ZeroPageX => (self.fetch(bus).wrapping_add(self.x) as u16, false),
-            Mode::ZeroPageY => (self.fetch(bus).wrapping_add(self.y) as u16, false),
+            Mode::ZeroPage => (u16::from(self.fetch(bus)), false),
+            Mode::ZeroPageX => (u16::from(self.fetch(bus).wrapping_add(self.x)), false),
+            Mode::ZeroPageY => (u16::from(self.fetch(bus).wrapping_add(self.y)), false),
             Mode::Absolute => (self.fetch16(bus), false),
             Mode::AbsoluteX | Mode::AbsoluteY => {
                 let base = self.fetch16(bus);
-                let index = if matches!(mode, Mode::AbsoluteX) {
+                let index = u16::from(if matches!(mode, Mode::AbsoluteX) {
                     self.x
                 } else {
                     self.y
-                } as u16;
+                });
                 let addr = base.wrapping_add(index);
                 (addr, base & 0xFF00 != addr & 0xFF00)
             }
@@ -176,7 +178,7 @@ impl Cpu {
             Mode::IndirectY => {
                 let ptr = self.fetch(bus);
                 let base = Self::read16_zero_page(bus, ptr);
-                let addr = base.wrapping_add(self.y as u16);
+                let addr = base.wrapping_add(u16::from(self.y));
                 (addr, base & 0xFF00 != addr & 0xFF00)
             }
         }
@@ -193,9 +195,9 @@ impl Cpu {
     }
 
     fn adc(&mut self, value: u8) {
-        let carry = self.flag(CARRY) as u16;
-        let sum = self.a as u16 + value as u16 + carry;
-        let result = sum as u8;
+        let carry = u16::from(self.flag(CARRY));
+        let sum = u16::from(self.a) + u16::from(value) + carry;
+        let result = u8::try_from(sum & 0xFF).expect("masked ADC result fits in u8");
         self.set_flag(CARRY, sum > 0xFF);
         self.set_flag(
             OVERFLOW,
@@ -209,19 +211,24 @@ impl Cpu {
         self.adc(!value);
     }
 
-    fn compare(&mut self, register: u8, value: u8) {
+    const fn compare(&mut self, register: u8, value: u8) {
         let result = register.wrapping_sub(value);
         self.set_flag(CARRY, register >= value);
         self.set_zn(result);
     }
 
     fn branch(&mut self, bus: &mut Bus, condition: bool) -> u32 {
-        let offset = self.fetch(bus) as i8;
+        let offset = self.fetch(bus).cast_signed();
         if !condition {
             return 2;
         }
         let old_pc = self.pc;
-        self.pc = self.pc.wrapping_add(offset as u16);
+        let delta = u16::from(offset.unsigned_abs());
+        self.pc = if offset < 0 {
+            self.pc.wrapping_sub(delta)
+        } else {
+            self.pc.wrapping_add(delta)
+        };
         3 + u32::from(old_pc & 0xFF00 != self.pc & 0xFF00)
     }
 
@@ -234,14 +241,14 @@ impl Cpu {
         7
     }
 
-    fn shift_left(&mut self, value: u8) -> u8 {
+    const fn shift_left(&mut self, value: u8) -> u8 {
         self.set_flag(CARRY, value & 0x80 != 0);
         let result = value << 1;
         self.set_zn(result);
         result
     }
 
-    fn shift_right(&mut self, value: u8) -> u8 {
+    const fn shift_right(&mut self, value: u8) -> u8 {
         self.set_flag(CARRY, value & 1 != 0);
         let result = value >> 1;
         self.set_zn(result);
@@ -249,7 +256,7 @@ impl Cpu {
     }
 
     fn rotate_left(&mut self, value: u8) -> u8 {
-        let carry = self.flag(CARRY) as u8;
+        let carry = u8::from(self.flag(CARRY));
         self.set_flag(CARRY, value & 0x80 != 0);
         let result = (value << 1) | carry;
         self.set_zn(result);
@@ -257,24 +264,30 @@ impl Cpu {
     }
 
     fn rotate_right(&mut self, value: u8) -> u8 {
-        let carry = (self.flag(CARRY) as u8) << 7;
+        let carry = u8::from(self.flag(CARRY)) << 7;
         self.set_flag(CARRY, value & 1 != 0);
         let result = (value >> 1) | carry;
         self.set_zn(result);
         result
     }
 
+    /// Executes one instruction or services a pending interrupt.
+    ///
+    /// # Errors
+    /// Returns an error for an unsupported opcode.
+    // Opcode dispatch is intentionally kept in one match.
+    #[allow(clippy::too_many_lines)]
     pub fn step(&mut self, bus: &mut Bus) -> Result<u32, CpuError> {
         if self.nmi_pending {
             self.nmi_pending = false;
             let cycles = self.interrupt(bus, 0xFFFA, false);
-            self.cycles = self.cycles.wrapping_add(cycles as u64);
+            self.cycles = self.cycles.wrapping_add(u64::from(cycles));
             return Ok(cycles);
         }
         if self.irq_pending && !self.flag(INTERRUPT) {
             self.irq_pending = false;
             let cycles = self.interrupt(bus, 0xFFFE, false);
-            self.cycles = self.cycles.wrapping_add(cycles as u64);
+            self.cycles = self.cycles.wrapping_add(u64::from(cycles));
             return Ok(cycles);
         }
 
@@ -284,42 +297,42 @@ impl Cpu {
             0x69 => {
                 let (v, c) = self.read_operand(bus, Mode::Immediate);
                 self.adc(v);
-                2 + c as u32
+                2 + u32::from(c)
             }
             0x65 => {
                 let (v, c) = self.read_operand(bus, Mode::ZeroPage);
                 self.adc(v);
-                3 + c as u32
+                3 + u32::from(c)
             }
             0x75 => {
                 let (v, c) = self.read_operand(bus, Mode::ZeroPageX);
                 self.adc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x6D => {
                 let (v, c) = self.read_operand(bus, Mode::Absolute);
                 self.adc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x7D => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.adc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x79 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.adc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x61 => {
                 let (v, c) = self.read_operand(bus, Mode::IndirectX);
                 self.adc(v);
-                6 + c as u32
+                6 + u32::from(c)
             }
             0x71 => {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.adc(v);
-                5 + c as u32
+                5 + u32::from(c)
             }
 
             0x29 => {
@@ -350,13 +363,13 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.a &= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x39 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.a &= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x21 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -368,7 +381,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.a &= v;
                 self.set_zn(self.a);
-                5 + c as u32
+                5 + u32::from(c)
             }
 
             0x09 => {
@@ -399,13 +412,13 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.a |= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x19 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.a |= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x01 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -417,7 +430,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.a |= v;
                 self.set_zn(self.a);
-                5 + c as u32
+                5 + u32::from(c)
             }
 
             0x49 => {
@@ -448,13 +461,13 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.a ^= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x59 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.a ^= v;
                 self.set_zn(self.a);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0x41 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -466,7 +479,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.a ^= v;
                 self.set_zn(self.a);
-                5 + c as u32
+                5 + u32::from(c)
             }
 
             0xE9 => {
@@ -492,12 +505,12 @@ impl Cpu {
             0xFD => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.sbc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xF9 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.sbc(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xE1 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -507,7 +520,7 @@ impl Cpu {
             0xF1 => {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.sbc(v);
-                5 + c as u32
+                5 + u32::from(c)
             }
 
             0xC9 => {
@@ -533,12 +546,12 @@ impl Cpu {
             0xDD => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.compare(self.a, v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xD9 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.compare(self.a, v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xC1 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -548,7 +561,7 @@ impl Cpu {
             0xD1 => {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.compare(self.a, v);
-                5 + c as u32
+                5 + u32::from(c)
             }
             0xE0 => {
                 let (v, _) = self.read_operand(bus, Mode::Immediate);
@@ -609,13 +622,13 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.a = v;
                 self.set_zn(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xB9 => {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.a = v;
                 self.set_zn(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xA1 => {
                 let (v, _) = self.read_operand(bus, Mode::IndirectX);
@@ -627,7 +640,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::IndirectY);
                 self.a = v;
                 self.set_zn(v);
-                5 + c as u32
+                5 + u32::from(c)
             }
             0xA2 => {
                 let (v, _) = self.read_operand(bus, Mode::Immediate);
@@ -657,7 +670,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
                 self.x = v;
                 self.set_zn(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
             0xA0 => {
                 let (v, _) = self.read_operand(bus, Mode::Immediate);
@@ -687,7 +700,7 @@ impl Cpu {
                 let (v, c) = self.read_operand(bus, Mode::AbsoluteX);
                 self.y = v;
                 self.set_zn(v);
-                4 + c as u32
+                4 + u32::from(c)
             }
 
             0x85 => {
@@ -979,9 +992,9 @@ impl Cpu {
             }
             0x6C => {
                 let ptr = self.fetch16(bus);
-                let low = bus.read(ptr) as u16;
+                let low = u16::from(bus.read(ptr));
                 let high_addr = (ptr & 0xFF00) | (ptr.wrapping_add(1) & 0x00FF);
-                let high = bus.read(high_addr) as u16;
+                let high = u16::from(bus.read(high_addr));
                 self.pc = low | high << 8;
                 5
             }
@@ -1085,7 +1098,7 @@ impl Cpu {
                 return Err(CpuError::UnsupportedOpcode(opcode));
             }
         };
-        self.cycles = self.cycles.wrapping_add(cycles as u64);
+        self.cycles = self.cycles.wrapping_add(u64::from(cycles));
         Ok(cycles)
     }
 }
@@ -1133,13 +1146,14 @@ mod tests {
         cpu.x = 1;
         cpu.y = 1;
         bus.write(0x0200, opcode);
+        let [low, high] = base.to_le_bytes();
         if indirect_y {
             bus.write(0x0201, 0x20);
-            bus.write(0x20, base as u8);
-            bus.write(0x21, (base >> 8) as u8);
+            bus.write(0x20, low);
+            bus.write(0x21, high);
         } else {
-            bus.write(0x0201, base as u8);
-            bus.write(0x0202, (base >> 8) as u8);
+            bus.write(0x0201, low);
+            bus.write(0x0202, high);
         }
         bus.write(base.wrapping_add(1), 0x42);
         cpu.step(&mut bus).unwrap()
@@ -1197,6 +1211,22 @@ mod tests {
         cpu.status = 0;
         cpu.adc(0);
         assert!(cpu.flag(ZERO));
+    }
+
+    #[test]
+    fn branches_handle_signed_offsets_and_page_crosses() {
+        for (opcode, pc, expected_pc, expected_cycles) in [
+            (0x7F, 0x02FE, 0x037E, 4),
+            (0x80, 0x0200, 0x0181, 4),
+            (0xFF, 0x0200, 0x0200, 3),
+        ] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = pc;
+            bus.write(pc, opcode);
+            assert_eq!(cpu.branch(&mut bus, true), expected_cycles);
+            assert_eq!(cpu.pc, expected_pc);
+        }
     }
 
     #[test]

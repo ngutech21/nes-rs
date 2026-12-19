@@ -17,12 +17,11 @@ fn main() -> ExitCode {
         }
     };
     let frames = if args.len() == 3 {
-        match args[2].parse::<usize>() {
-            Ok(value) => value,
-            Err(_) => {
-                eprintln!("frames must be a non-negative integer");
-                return ExitCode::from(2);
-            }
+        if let Ok(value) = args[2].parse::<usize>() {
+            value
+        } else {
+            eprintln!("frames must be a non-negative integer");
+            return ExitCode::from(2);
         }
     } else {
         1

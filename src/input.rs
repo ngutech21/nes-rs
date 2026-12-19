@@ -11,7 +11,8 @@ impl Buttons {
     pub const LEFT: Self = Self(1 << 6);
     pub const RIGHT: Self = Self(1 << 7);
 
-    pub fn contains(self, other: Self) -> bool {
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 }
@@ -33,6 +34,7 @@ pub struct Input {
 }
 
 impl Input {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             buttons: [Buttons::default(); 2],

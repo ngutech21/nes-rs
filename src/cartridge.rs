@@ -29,6 +29,7 @@ pub struct Cartridge {
 }
 
 impl Cartridge {
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             prg: vec![0; 0x8000],
@@ -39,6 +40,10 @@ impl Cartridge {
         }
     }
 
+    /// Parses an iNES image.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid header, unsupported mapper, or truncated ROM.
     pub fn from_ines(data: &[u8]) -> Result<Self, CartridgeError> {
         if data.len() < 16 || data[0..4] != [b'N', b'E', b'S', 0x1A] {
             return Err(CartridgeError("not an iNES ROM".into()));
@@ -89,15 +94,17 @@ impl Cartridge {
         })
     }
 
+    #[must_use]
     pub fn prg_read(&self, addr: u16) -> u8 {
         let offset = (addr as usize).wrapping_sub(0x8000) % self.prg.len();
         self.prg[offset]
     }
 
-    pub fn prg_write(&mut self, _addr: u16, _value: u8) {
+    pub const fn prg_write(&mut self, _addr: u16, _value: u8) {
         // Mapper 0 has no writable PRG registers.
     }
 
+    #[must_use]
     pub fn chr_read(&self, addr: u16) -> u8 {
         self.chr[(addr as usize & 0x1FFF) % self.chr.len()]
     }
@@ -109,15 +116,17 @@ impl Cartridge {
         }
     }
 
-    pub fn mirroring(&self) -> Mirroring {
+    #[must_use]
+    pub const fn mirroring(&self) -> Mirroring {
         self.mirroring
     }
 
-    pub fn prg_ram_read(&self, addr: u16) -> u8 {
+    #[must_use]
+    pub const fn prg_ram_read(&self, addr: u16) -> u8 {
         self.prg_ram[(addr as usize - 0x6000) & 0x1FFF]
     }
 
-    pub fn prg_ram_write(&mut self, addr: u16, value: u8) {
+    pub const fn prg_ram_write(&mut self, addr: u16, value: u8) {
         let index = (addr as usize - 0x6000) & 0x1FFF;
         self.prg_ram[index] = value;
     }

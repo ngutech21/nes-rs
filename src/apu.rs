@@ -9,7 +9,8 @@ pub struct Apu {
 }
 
 impl Apu {
-    pub fn new() -> Self {
+    #[must_use]
+    pub const fn new() -> Self {
         Self {
             registers: [0; 0x18],
             cycle: 0,
@@ -19,15 +20,15 @@ impl Apu {
         }
     }
 
-    pub fn reset(&mut self) {
+    pub const fn reset(&mut self) {
         *self = Self::new();
     }
 
     pub fn write_reg(&mut self, addr: u16, value: u8) {
         match addr {
             0x4015 => {
-                for channel in 0..5 {
-                    self.enabled[channel] = value & (1 << channel) != 0;
+                for (channel, enabled) in self.enabled.iter_mut().enumerate() {
+                    *enabled = value & (1 << channel) != 0;
                 }
                 if value & 0x10 != 0 {
                     // DMC restart is represented by its register state; no audio adapter is needed.
@@ -48,10 +49,10 @@ impl Apu {
 
     pub fn read_status(&mut self) -> u8 {
         let mut status = 0;
-        for channel in 0..5 {
+        for (channel, enabled) in self.enabled.iter().enumerate() {
             // Length counters are not needed by the headless core yet. Report enabled channels
             // as active so software can safely poll the status register.
-            if self.enabled[channel] {
+            if *enabled {
                 status |= 1 << channel;
             }
         }
@@ -63,16 +64,20 @@ impl Apu {
     }
 
     pub fn clock(&mut self, cpu_cycles: u32) {
-        self.cycle = self.cycle.wrapping_add(cpu_cycles as u64);
+        self.cycle = self.cycle.wrapping_add(u64::from(cpu_cycles));
         // NTSC frame sequencer: IRQ at the end of each 29780/29781-cycle frame.
-        let period = if self.cycle % 2 == 0 { 29780 } else { 29781 };
-        if self.cycle % period == 0 && self.registers[0x17] & 0x40 == 0 {
+        let period = if self.cycle.is_multiple_of(2) {
+            29780
+        } else {
+            29781
+        };
+        if self.cycle.is_multiple_of(period) && self.registers[0x17] & 0x40 == 0 {
             self.frame_irq = true;
             self.irq_pending = true;
         }
     }
 
-    pub fn take_irq(&mut self) -> bool {
+    pub const fn take_irq(&mut self) -> bool {
         let pending = self.irq_pending;
         self.irq_pending = false;
         pending

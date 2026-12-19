@@ -79,6 +79,8 @@ const PALETTE: [[u8; 3]; 64] = [
     [0, 0, 0],
 ];
 
+// Hardware flags are independent state bits rather than a state machine.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Ppu {
     control: u8,
     mask: u8,
@@ -112,6 +114,7 @@ pub struct Ppu {
 }
 
 impl Ppu {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             control: 0,
@@ -148,22 +151,26 @@ impl Ppu {
         *self = Self::new();
     }
 
-    pub fn control(&self) -> u8 {
+    #[must_use]
+    pub const fn control(&self) -> u8 {
         self.control
     }
 
-    pub fn read_oam(&self, index: usize) -> u8 {
+    #[must_use]
+    pub const fn read_oam(&self, index: usize) -> u8 {
         self.oam[index & 0xFF]
     }
 
-    pub fn write_oam(&mut self, index: usize, value: u8) {
+    pub const fn write_oam(&mut self, index: usize, value: u8) {
         self.oam[index & 0xFF] = value;
     }
 
-    pub fn frame_ready(&self) -> bool {
+    #[must_use]
+    pub const fn frame_ready(&self) -> bool {
         self.frame_ready
     }
 
+    #[must_use]
     pub fn framebuffer(&self) -> &[u8] {
         &self.framebuffer
     }
@@ -194,15 +201,15 @@ impl Ppu {
         })
     }
 
-    fn palette_index(addr: u16) -> usize {
+    const fn palette_index(addr: u16) -> usize {
         let mut index = (addr & 0x1F) as usize;
-        if index >= 0x10 && index & 3 == 0 {
+        if index >= 0x10 && index.trailing_zeros() >= 2 {
             index -= 0x10;
         }
         index
     }
 
-    fn palette_read(&self, addr: u16) -> u8 {
+    const fn palette_read(&self, addr: u16) -> u8 {
         let value = self.palette[Self::palette_index(addr)] & 0x3F;
         if self.mask & 0x01 != 0 {
             value & 0x30
@@ -211,7 +218,7 @@ impl Ppu {
         }
     }
 
-    fn nametable_index(addr: u16, mirroring: Mirroring) -> usize {
+    const fn nametable_index(addr: u16, mirroring: Mirroring) -> usize {
         // $3000-$3EFF mirrors $2000-$2EFF before nametable mirroring is applied.
         let offset = ((addr - 0x2000) & 0x0FFF) as usize;
         let table = offset >> 10;
@@ -247,7 +254,7 @@ impl Ppu {
         }
     }
 
-    fn increment_addr(&mut self) {
+    const fn increment_addr(&mut self) {
         let amount = if self.control & 0x04 != 0 { 32 } else { 1 };
         self.v = self.v.wrapping_add(amount) & 0x7FFF;
     }
@@ -296,7 +303,7 @@ impl Ppu {
             0 => {
                 let nmi_was_enabled = self.control & 0x80 != 0;
                 self.control = value;
-                self.t = (self.t & !0x0C00) | ((value as u16 & 3) << 10);
+                self.t = (self.t & !0x0C00) | ((u16::from(value) & 3) << 10);
                 if !nmi_was_enabled
                     && value & 0x80 != 0
                     && self.status & 0x80 != 0
@@ -313,22 +320,22 @@ impl Ppu {
                 self.oam_addr = self.oam_addr.wrapping_add(1);
             }
             5 => {
-                if !self.write_toggle {
-                    self.t = (self.t & !0x001F) | (value as u16 >> 3);
-                    self.fine_x = value & 7;
-                } else {
+                if self.write_toggle {
                     self.t = (self.t & !0x73E0)
-                        | ((value as u16 & 7) << 12)
-                        | ((value as u16 & 0xF8) << 2);
+                        | ((u16::from(value) & 7) << 12)
+                        | ((u16::from(value) & 0xF8) << 2);
+                } else {
+                    self.t = (self.t & !0x001F) | (u16::from(value) >> 3);
+                    self.fine_x = value & 7;
                 }
                 self.write_toggle = !self.write_toggle;
             }
             6 => {
-                if !self.write_toggle {
-                    self.t = (self.t & 0x00FF) | ((value as u16 & 0x3F) << 8);
-                } else {
-                    self.t = (self.t & 0xFF00) | value as u16;
+                if self.write_toggle {
+                    self.t = (self.t & 0xFF00) | u16::from(value);
                     self.v = self.t;
+                } else {
+                    self.t = (self.t & 0x00FF) | ((u16::from(value) & 0x3F) << 8);
                 }
                 self.write_toggle = !self.write_toggle;
             }
@@ -341,7 +348,7 @@ impl Ppu {
         }
     }
 
-    fn increment_x(&mut self) {
+    const fn increment_x(&mut self) {
         if self.v & 0x001F == 31 {
             self.v &= !0x001F;
             self.v ^= 0x0400;
@@ -350,7 +357,7 @@ impl Ppu {
         }
     }
 
-    fn increment_y(&mut self) {
+    const fn increment_y(&mut self) {
         if self.v & 0x7000 != 0x7000 {
             self.v += 0x1000;
             return;
@@ -368,11 +375,11 @@ impl Ppu {
         self.v = (self.v & !0x03E0) | (y << 5);
     }
 
-    fn copy_horizontal(&mut self) {
+    const fn copy_horizontal(&mut self) {
         self.v = (self.v & !0x041F) | (self.t & 0x041F);
     }
 
-    fn copy_vertical(&mut self) {
+    const fn copy_vertical(&mut self) {
         self.v = (self.v & !0x7BE0) | (self.t & 0x7BE0);
     }
 
@@ -386,18 +393,24 @@ impl Ppu {
         let base_table = (scroll >> 10) & 3;
         let pixel = x + self.fine_x as usize;
         let tile_x = coarse_x + pixel / 8;
-        let table = base_table ^ (((tile_x / 32) & 1) as u16);
+        let table = base_table ^ u16::try_from((tile_x / 32) & 1).expect("tile table fits in u16");
         let tile_x = tile_x & 31;
         let within_x = pixel & 7;
-        let nt_addr = 0x2000 | (table << 10) | ((coarse_y * 32 + tile_x) as u16);
+        let nt_addr = 0x2000
+            | (table << 10)
+            | u16::try_from(coarse_y * 32 + tile_x).expect("nametable address fits in u16");
         let tile = self.read_memory(nt_addr, cart);
-        let attr_addr =
-            0x2000 | (table << 10) | 0x03C0 | (((coarse_y / 4) * 8 + tile_x / 4) as u16);
+        let attr_addr = 0x2000
+            | (table << 10)
+            | 0x03C0
+            | u16::try_from((coarse_y / 4) * 8 + tile_x / 4)
+                .expect("attribute address fits in u16");
         let attr = self.read_memory(attr_addr, cart);
         let shift = ((coarse_y & 2) << 1) | (tile_x & 2);
         let palette_high = (attr >> shift) & 3;
         let pattern_base = if self.control & 0x10 != 0 { 0x1000 } else { 0 };
-        let pattern_addr = pattern_base | (tile as u16 * 16 + fine_y as u16);
+        let pattern_addr = pattern_base
+            | (u16::from(tile) * 16 + u16::try_from(fine_y).expect("fine Y fits in u16"));
         let low = self.read_memory(pattern_addr, cart);
         let high = self.read_memory(pattern_addr + 8, cart);
         let bit = 7 - within_x;
@@ -405,7 +418,7 @@ impl Ppu {
         if color == 0 {
             (0, false)
         } else {
-            (((palette_high << 2) | color) as u8, true)
+            (((palette_high << 2) | color), true)
         }
     }
 
@@ -416,14 +429,14 @@ impl Ppu {
             return;
         }
         let height = if self.control & 0x20 != 0 { 16 } else { 8 };
-        let line = line as i16;
+        let line = line.cast_signed();
         let mut count = 0;
         // Selected sprites consume four byte cycles; unselected sprites consume one.
         let mut dot = 65u16;
         let mut sprite = 0usize;
         while sprite < 64 && dot <= 256 {
             if count < 8 {
-                let top = self.oam[sprite * 4] as i16 + 1;
+                let top = i16::from(self.oam[sprite * 4]) + 1;
                 if line >= top && line < top + height {
                     self.next_sprite_selected[sprite] = true;
                     count += 1;
@@ -440,7 +453,7 @@ impl Ppu {
             let mut m = 0usize;
             while n < 64 && dot <= 256 {
                 let value = self.oam[n * 4 + m];
-                let top = value as i16 + 1;
+                let top = i16::from(value) + 1;
                 if line >= top && line < top + height {
                     if dot < 256 {
                         self.overflow_dot = Some(dot + 1);
@@ -455,8 +468,8 @@ impl Ppu {
         }
     }
 
-    fn render_scanline(&mut self, cart: &mut Cartridge) {
-        if self.scanline >= HEIGHT as u16 {
+    fn render_scanline(&mut self, cart: &Cartridge) {
+        if self.scanline >= u16::try_from(HEIGHT).expect("frame height fits in u16") {
             return;
         }
         let y = self.scanline as usize;
@@ -478,32 +491,34 @@ impl Ppu {
                 if !self.sprite_selected[sprite] {
                     continue;
                 }
-                let top = self.oam[sprite * 4] as i16 + 1;
+                let top = i16::from(self.oam[sprite * 4]) + 1;
                 let left = self.oam[sprite * 4 + 3] as usize;
                 let tile = self.oam[sprite * 4 + 1];
                 let attr = self.oam[sprite * 4 + 2];
-                let row = self.scanline as i16 - top;
+                let row = self.scanline.cast_signed() - top;
                 // OAM may change after evaluation, including during DMA.
                 if row < 0 || row >= height {
                     continue;
                 }
-                let mut row = row as usize;
+                let mut row = usize::try_from(row).expect("sprite row is nonnegative");
                 if attr & 0x80 != 0 {
-                    row = (height - 1) as usize - row;
+                    row = usize::try_from(height - 1).expect("sprite height is positive") - row;
                 }
                 let (pattern_base, tile_index) = if height == 16 {
                     (
-                        ((tile & 1) as u16) * 0x1000,
-                        (tile & 0xFE) as u16 + (row / 8) as u16,
+                        u16::from(tile & 1) * 0x1000,
+                        u16::from(tile & 0xFE)
+                            + u16::try_from(row / 8).expect("sprite row fits in u16"),
                     )
                 } else {
                     (
                         if self.control & 0x08 != 0 { 0x1000 } else { 0 },
-                        tile as u16,
+                        u16::from(tile),
                     )
                 };
                 let row_in_tile = row & 7;
-                let pattern_addr = pattern_base | (tile_index * 16 + row_in_tile as u16);
+                let pattern_addr = pattern_base
+                    | (tile_index * 16 + u16::try_from(row_in_tile).expect("tile row fits in u16"));
                 let low = self.read_memory(pattern_addr, cart);
                 let high = self.read_memory(pattern_addr + 8, cart);
                 for col in 0..8 {
@@ -518,7 +533,7 @@ impl Ppu {
                         continue;
                     }
                     sprite_opaque[x] = true;
-                    sprite_colors[x] = (0x10 | ((attr & 3) << 2) | color) as u8;
+                    sprite_colors[x] = 0x10 | ((attr & 3) << 2) | color;
                     sprite_behind[x] = attr & 0x20 != 0;
                     sprite_zero[x] = sprite == 0;
                 }
@@ -527,9 +542,9 @@ impl Ppu {
 
         for x in 0..WIDTH {
             let color = if sprite_opaque[x] && (!bg_opaque[x] || !sprite_behind[x]) {
-                self.palette_read(0x3F00 | sprite_colors[x] as u16)
+                self.palette_read(0x3F00 | u16::from(sprite_colors[x]))
             } else if bg_opaque[x] {
-                self.palette_read(0x3F00 | bg_colors[x] as u16)
+                self.palette_read(0x3F00 | u16::from(bg_colors[x]))
             } else {
                 self.palette_read(0x3F00)
             };
@@ -541,9 +556,9 @@ impl Ppu {
         }
     }
 
-    fn tick(&mut self, cart: &mut Cartridge) {
+    fn tick(&mut self, cart: &Cartridge) {
         let rendering = self.mask & 0x18 != 0;
-        let visible = self.scanline < HEIGHT as u16;
+        let visible = self.scanline < u16::try_from(HEIGHT).expect("frame height fits in u16");
         let pre_render = self.scanline == 261;
         // Latch rendering at dot 338; a dot-339 enable is too late to skip.
         if pre_render && self.dot == 338 {
@@ -572,7 +587,7 @@ impl Ppu {
             self.status |= 0x40;
         }
         if rendering && (visible || pre_render) {
-            if self.dot >= 8 && self.dot <= 256 && self.dot % 8 == 0
+            if self.dot >= 8 && self.dot <= 256 && self.dot.is_multiple_of(8)
                 || self.dot == 328
                 || self.dot == 336
             {
@@ -631,7 +646,7 @@ impl Ppu {
         }
     }
 
-    pub fn advance(&mut self, dots: u32, cart: &mut Cartridge) {
+    pub fn advance(&mut self, dots: u32, cart: &Cartridge) {
         for _ in 0..dots {
             self.tick(cart);
         }
@@ -645,10 +660,10 @@ impl Default for Ppu {
 }
 
 fn hash(bytes: &[u8]) -> u64 {
-    let mut value = 0xCBF29CE484222325u64;
+    let mut value = 0xCBF2_9CE4_8422_2325u64;
     for byte in bytes {
-        value ^= *byte as u64;
-        value = value.wrapping_mul(0x100000001B3);
+        value ^= u64::from(*byte);
+        value = value.wrapping_mul(0x0100_0000_01B3);
     }
     value
 }
@@ -671,18 +686,20 @@ mod tests {
     }
 
     fn write_vram(ppu: &mut Ppu, cart: &mut Cartridge, addr: u16, value: u8) {
-        ppu.write_reg(6, (addr >> 8) as u8, cart);
-        ppu.write_reg(6, addr as u8, cart);
+        let [low, high] = addr.to_le_bytes();
+        ppu.write_reg(6, high, cart);
+        ppu.write_reg(6, low, cart);
         ppu.write_reg(7, value, cart);
     }
 
     fn read_vram(ppu: &mut Ppu, cart: &mut Cartridge, addr: u16) -> u8 {
-        ppu.write_reg(6, (addr >> 8) as u8, cart);
-        ppu.write_reg(6, addr as u8, cart);
+        let [low, high] = addr.to_le_bytes();
+        ppu.write_reg(6, high, cart);
+        ppu.write_reg(6, low, cart);
+        let first = ppu.read_reg(7, cart);
         if addr & 0x3fff >= 0x3f00 {
-            ppu.read_reg(7, cart)
+            first
         } else {
-            ppu.read_reg(7, cart);
             ppu.read_reg(7, cart)
         }
     }
@@ -692,7 +709,7 @@ mod tests {
         ppu.framebuffer[offset..offset + 3].try_into().unwrap()
     }
 
-    fn render_line(ppu: &mut Ppu, cart: &mut Cartridge, line: u16) {
+    fn render_line(ppu: &mut Ppu, cart: &Cartridge, line: u16) {
         ppu.scanline = line;
         ppu.dot = 0;
         ppu.render_v = ppu.v;
@@ -721,16 +738,16 @@ mod tests {
         ppu.v = 0;
         ppu.t = 0;
         ppu.fine_x = 0;
-        render_line(&mut ppu, &mut cart, 1);
+        render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x31]);
         assert!(ppu.line_hit_mask[0]);
         ppu.dot = 1;
-        ppu.tick(&mut cart);
+        ppu.tick(&cart);
         assert_eq!(ppu.status & 0x40, 0);
-        ppu.tick(&mut cart);
+        ppu.tick(&cart);
         assert_eq!(ppu.status & 0x40, 0x40);
         ppu.write_oam(2, 0x20);
-        render_line(&mut ppu, &mut cart, 1);
+        render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x21]);
     }
 
@@ -755,7 +772,7 @@ mod tests {
         ppu.v = 4;
         ppu.t = 4;
         ppu.fine_x = 4;
-        render_line(&mut ppu, &mut cart, 0);
+        render_line(&mut ppu, &cart, 0);
         assert_eq!(pixel(&ppu, 0, 0), PALETTE[0x21]);
         assert_eq!(pixel(&ppu, 3, 0), PALETTE[0x21]);
         assert_eq!(pixel(&ppu, 4, 0), PALETTE[0x21]);
@@ -779,12 +796,15 @@ mod tests {
         for sprite in 0..9 {
             ppu.write_oam(sprite * 4, 0);
             ppu.write_oam(sprite * 4 + 1, 0);
-            ppu.write_oam(sprite * 4 + 3, (sprite * 8) as u8);
+            ppu.write_oam(
+                sprite * 4 + 3,
+                u8::try_from(sprite * 8).expect("sprite position fits in u8"),
+            );
         }
-        render_line(&mut ppu, &mut cart, 1);
+        render_line(&mut ppu, &cart, 1);
         assert_eq!(ppu.overflow_dot, Some(130));
         ppu.dot = 130;
-        ppu.tick(&mut cart);
+        ppu.tick(&cart);
         assert_eq!(ppu.status & 0x20, 0x20);
     }
 
@@ -805,7 +825,7 @@ mod tests {
     #[test]
     fn loopy_scroll_increments_and_copies() {
         let mut ppu = Ppu::new();
-        let mut cart = Cartridge::empty();
+        let cart = Cartridge::empty();
         ppu.v = 31;
         ppu.increment_x();
         assert_eq!(ppu.v, 0x0400);
@@ -820,22 +840,22 @@ mod tests {
         ppu.dot = 256;
         ppu.v = 0x1234;
         ppu.t = 0x4321;
-        ppu.advance(2, &mut cart);
+        ppu.advance(2, &cart);
         assert_eq!(ppu.v & 0x041f, ppu.t & 0x041f);
         ppu.dot = 280;
-        ppu.advance(1, &mut cart);
+        ppu.advance(1, &cart);
         assert_eq!(ppu.v & 0x7be0, ppu.t & 0x7be0);
     }
 
     #[test]
     fn odd_rendered_frame_skips_one_dot() {
         let mut ppu = Ppu::new();
-        let mut cart = Cartridge::empty();
+        let cart = Cartridge::empty();
         ppu.mask = 0x08;
         ppu.scanline = 261;
         ppu.dot = 338;
         ppu.odd_frame = true;
-        ppu.advance(2, &mut cart);
+        ppu.advance(2, &cart);
         assert_eq!((ppu.scanline, ppu.dot), (0, 0));
         assert!(!ppu.odd_frame);
 
@@ -843,7 +863,7 @@ mod tests {
         ppu.scanline = 261;
         ppu.dot = 338;
         ppu.odd_frame = true;
-        ppu.advance(2, &mut cart);
+        ppu.advance(2, &cart);
         assert_eq!((ppu.scanline, ppu.dot), (261, 340));
         assert!(ppu.odd_frame);
     }
@@ -860,11 +880,11 @@ mod tests {
         ppu.v = 0;
         ppu.t = 0;
         ppu.fine_x = 0;
-        ppu.advance(341 * 262, &mut cart);
+        ppu.advance(341 * 262, &cart);
         let frame = ppu.take_frame().unwrap();
         assert_eq!(pixel(&ppu, 0, 0), PALETTE[0x21]);
         assert_eq!(pixel(&ppu, 1, 0), PALETTE[0x0f]);
-        assert_eq!(frame.hash, 15117354486653184983);
+        assert_eq!(frame.hash, 15_117_354_486_653_184_983);
     }
 
     #[test]
@@ -894,7 +914,11 @@ mod tests {
             ppu.write_oam(sprite * 4 + 2, if sprite == 0 { 0x20 } else { 0 });
             ppu.write_oam(
                 sprite * 4 + 3,
-                if sprite == 0 { 4 } else { (sprite * 8) as u8 },
+                if sprite == 0 {
+                    4
+                } else {
+                    u8::try_from(sprite * 8).expect("sprite position fits in u8")
+                },
             );
         }
         ppu.write_reg(1, 0x1e, &mut cart);
@@ -902,26 +926,26 @@ mod tests {
         ppu.render_v = 4;
         ppu.t = 4;
         ppu.fine_x = 4;
-        ppu.advance(241 * 341 + 2, &mut cart);
+        ppu.advance(241 * 341 + 2, &cart);
         let frame = ppu.take_frame().unwrap();
         assert_eq!(pixel(&ppu, 4, 1), PALETTE[0x21]);
         assert_eq!(pixel(&ppu, 8, 1), PALETTE[0x31]);
         assert_eq!(pixel(&ppu, 220, 1), PALETTE[0x22]);
         assert_eq!(ppu.status & 0x60, 0x60);
-        assert_eq!(frame.hash, 12347702728751049285);
+        assert_eq!(frame.hash, 12_347_702_728_751_049_285);
     }
 
     #[test]
     fn frame_hash_is_deterministic() {
         let mut ppu = Ppu::new();
-        let mut cart = Cartridge::empty();
-        ppu.advance(341 * 262, &mut cart);
+        let cart = Cartridge::empty();
+        ppu.advance(341 * 262, &cart);
         let first = ppu.take_frame().unwrap();
         assert_eq!(first.width, 256);
         assert_eq!(first.height, 240);
         assert_eq!(first.rgb.len(), WIDTH * HEIGHT * 3);
         let mut ppu = Ppu::new();
-        ppu.advance(341 * 262, &mut cart);
+        ppu.advance(341 * 262, &cart);
         assert_eq!(ppu.take_frame().unwrap().hash, first.hash);
     }
 
@@ -1098,9 +1122,9 @@ mod tests {
         ppu.write_reg(0, 0x80, &mut cart);
         ppu.scanline = 241;
         ppu.dot = 0;
-        ppu.advance(2, &mut cart);
+        ppu.advance(2, &cart);
         assert!(!ppu.take_nmi());
-        ppu.advance(2, &mut cart);
+        ppu.advance(2, &cart);
         assert!(ppu.take_nmi());
         assert!(!ppu.take_nmi());
         assert_eq!(ppu.read_reg(2, &mut cart) & 0x80, 0x80);

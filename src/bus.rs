@@ -19,6 +19,7 @@ pub struct Bus {
 }
 
 impl Bus {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             ram: [0; 0x800],
@@ -49,7 +50,7 @@ impl Bus {
         self.cpu_access_cycles = 0;
     }
 
-    pub fn begin_cpu_step(&mut self) {
+    pub const fn begin_cpu_step(&mut self) {
         self.cpu_timing = true;
         self.cpu_access_cycles = 0;
     }
@@ -131,9 +132,10 @@ impl Bus {
             remaining -= 1;
         }
         while remaining >= 2 && self.dma_index < 256 {
-            let base = (self.dma_page as u16) << 8;
+            let base = u16::from(self.dma_page) << 8;
             self.clock(1);
-            let value = self.read_inner(base.wrapping_add(self.dma_index as u16));
+            let offset = u16::try_from(self.dma_index).expect("DMA index is bounded by 256");
+            let value = self.read_inner(base.wrapping_add(offset));
             self.clock(1);
             self.ppu.write_reg(4, value, &mut self.cartridge);
             self.dma_index += 1;
@@ -146,7 +148,7 @@ impl Bus {
             self.cpu_cycle_parity = !self.cpu_cycle_parity;
         }
         self.ppu
-            .advance(cpu_cycles.saturating_mul(3), &mut self.cartridge);
+            .advance(cpu_cycles.saturating_mul(3), &self.cartridge);
         self.apu.clock(cpu_cycles);
     }
 }

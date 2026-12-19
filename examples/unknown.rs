@@ -2,7 +2,9 @@ use nes_rs::Nes;
 use std::env;
 use std::fs;
 
-fn official(opcode: u8) -> bool {
+// The opcode table is intentionally kept as one exhaustive match.
+#[allow(clippy::too_many_lines)]
+const fn official(opcode: u8) -> bool {
     matches!(
         opcode,
         0x00 | 0x01
