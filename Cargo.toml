@@ -13,3 +13,8 @@ name = "nes-rs"
 path = "src/main.rs"
 
 [dependencies]
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+nursery = "warn"
