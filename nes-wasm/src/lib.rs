@@ -58,6 +58,12 @@ impl Emulator {
         Ok(())
     }
 
+    /// Player 1 controller bits currently held, for tests and debugging.
+    #[must_use]
+    pub fn buttons(&self) -> u8 {
+        self.buttons
+    }
+
     /// Applies a `KeyboardEvent` `code` to player 1. Unknown codes are ignored.
     pub fn press(&mut self, code: &str, pressed: bool) {
         if let Some(bit) = key_bit(code) {
@@ -130,9 +136,9 @@ mod tests {
         let mut emulator = Emulator::new();
         emulator.press("KeyZ", true);
         emulator.press("ArrowRight", true);
-        assert_eq!(emulator.buttons, Buttons::A.0 | Buttons::RIGHT.0);
+        assert_eq!(emulator.buttons(), Buttons::A.0 | Buttons::RIGHT.0);
         emulator.press("KeyZ", false);
-        assert_eq!(emulator.buttons, Buttons::RIGHT.0);
+        assert_eq!(emulator.buttons(), Buttons::RIGHT.0);
     }
 
     #[test]

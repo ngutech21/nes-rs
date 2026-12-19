@@ -49,7 +49,7 @@ Status as of 2026-12-19:
 | 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
 | 4. Input and Audio | Input done; APU pulse/triangle/noise channels and frame sequencer done (DMC deferred) |
 | 5. Compatibility and Persistence | Not started |
-| 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video + input); audio and automated smoke tests pending |
+| 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video + input); browser smoke tests done; audio pending |
 
 ### 1. Core Skeleton and ROM Loading
 
@@ -113,7 +113,7 @@ Current status: `just final-check` passes with 57 unit tests (including 12 APU t
 - [x] Headless integration coverage that boots a ROM and checks frames through `Nes::run_frame()`.
 - [x] Deterministic frame-hash integration checks for booted ROMs.
 - [x] WASM adapter: host-side unit tests (key mapping, RGB→RGBA), `wasm-pack build --target web --no-opt` bundle in `web/pkg` (installed `wasm-opt` cannot parse the current output).
-- [ ] Browser smoke tests after the WebAssembly adapter is added.
+- [x] Browser smoke tests (`web/test/smoke.mjs`, run via `just test-web`): ROM load rejection, deterministic rendering, and controller input against the built WASM bundle.
 
 ## Definition of Done
 

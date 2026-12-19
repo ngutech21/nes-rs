@@ -64,6 +64,7 @@ parse the emitted wasm; the bundle is ~80 KB unoptimized.
 ```sh
 cargo test --workspace     # 70 tests: unit tests, ROM integrations, golden hashes
 just final-check           # fmt + clippy + tests
+just test-web              # browser smoke tests (builds the WASM bundle first)
 ```
 
 Useful examples (run from the repo root):
