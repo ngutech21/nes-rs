@@ -76,9 +76,8 @@ Status as of 2026-12-19:
 
 #### Current next steps
 
-1. **Refine timing after tests:** address remaining dot-level scrolling, sprite evaluation, and CPU/PPU interrupt/DMA interactions. The current NMI delivery shortcut is not cycle-level accurate.
-2. **Expand headless integration coverage:** add deterministic frame-hash checks for booted ROMs through `Nes::run_frame()`.
-3. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
+1. **Refine timing after tests:** address remaining dot-level scrolling and sprite-evaluation edge cases if a test ROM exposes them.
+2. **Then implement the APU:** complete audio channels and frame sequencing while keeping audio output outside the core.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 
@@ -105,14 +104,14 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 43 unit tests, 16 official-opcode CPU ROMs, and 7 PPU integration tests.
+Current status: `just final-check` passes with 47 unit tests, 16 official-opcode CPU ROMs, and 8 PPU integration tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
 - [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.
 - [x] PPU vblank/NMI test ROMs and deterministic frame hashes.
 - [x] PPU rendering test ROMs for backgrounds, sprites, scrolling, priority, sprite 0 hit, and overflow.
 - [x] Headless integration coverage that boots a ROM and checks frames through `Nes::run_frame()`.
-- [ ] Deterministic frame-hash integration checks for booted ROMs.
+- [x] Deterministic frame-hash integration checks for booted ROMs.
 - [ ] Browser smoke tests after the WebAssembly adapter is added.
 
 ## Definition of Done

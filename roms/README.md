@@ -10,7 +10,7 @@ These are test programs, not commercial game ROMs. `rendering.nes` is a purpose-
 - `02-vbl_set_time.nes` — mapper-0 dot-level vblank-set and PPUSTATUS suppression test.
 - `04-nmi_control.nes` — mapper-0 immediate-NMI control test, including the one-instruction enable timing case.
 - `05-nmi_timing.nes` — mapper-0 dot-level NMI instruction-boundary test.
-- `rendering.nes` — deterministic NROM scene for background, sprite, scrolling, and priority pixel assertions in `tests/ppu_rom.rs`.
+- `rendering.nes` — deterministic NROM scene for background, sprite, scrolling, and priority pixel assertions and golden frame hashes in `tests/ppu_rom.rs`.
 - `sprite_hit_basics.nes` — NROM build of Blargg's sprite 0 hit basics test, reporting through `$6000`–`$6003`.
 - `sprite_overflow_basics.nes` — NROM build of Blargg's sprite overflow basics test, reporting through `$6000`–`$6003`.
 

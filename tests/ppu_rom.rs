@@ -93,3 +93,24 @@ fn ppu_sprite_hit_basics_rom_passes() {
 fn ppu_sprite_overflow_basics_rom_passes() {
     assert_rom_passes(SPRITE_OVERFLOW_ROM, 2_000_000);
 }
+
+#[test]
+fn rendering_rom_frame_hashes_match_golden_values() {
+    let mut nes = Nes::from_rom(RENDERING_ROM).unwrap();
+    let hashes: Vec<u64> = nes
+        .run_frames(GOLDEN_FRAME_COUNT)
+        .unwrap()
+        .into_iter()
+        .map(|frame| frame.hash)
+        .collect();
+    assert_eq!(hashes, GOLDEN_HASHES);
+}
+
+const GOLDEN_FRAME_COUNT: usize = 4;
+// The fixture scene is static after warm-up, so later frames repeat.
+const GOLDEN_HASHES: [u64; GOLDEN_FRAME_COUNT] = [
+    15_937_742_296_687_664_981,
+    14_506_667_332_583_022_005,
+    15_800_366_729_906_214_821,
+    15_800_366_729_906_214_821,
+];
