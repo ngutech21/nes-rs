@@ -651,9 +651,13 @@ impl Ppu {
         };
         let mut sprite_pixel: Option<(u8, bool)> = None;
         let mut sprite0_opaque = false;
-        if self.mask & 0x10 != 0 && !(x < 8 && self.mask & 0x02 == 0) {
+        if self.mask & 0x10 != 0 {
+            // Left-8 clipping suppresses output only: the X counters and
+            // shift registers must still advance, or every sprite renders
+            // 8 pixels too far right (and sprite-0 hit misses).
+            let clipped = x < 8 && self.mask & 0x02 == 0;
             for slot in &mut self.sprite_shifts {
-                let pixel = if slot.x_left == 0 {
+                let pixel = if slot.x_left == 0 && !clipped {
                     let color =
                         u8::try_from(((slot.low >> 15) & 1) | (((slot.high >> 15) & 1) << 1))
                             .expect("sprite color fits in u8");
@@ -967,6 +971,43 @@ mod tests {
         ppu.fine_x = 0;
         render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x21]);
+    }
+
+    #[test]
+    fn sprite_at_x48_hits_with_left_clipping_enabled() {
+        // Regression: left-8 clipping (PPUMASK bit 1 clear) must suppress
+        // output only. Gating the X-counter decrement on it shifted every
+        // sprite 8px right, so sprite 0 at X=48 missed the background tile
+        // ending at x=53 and the sprite-0 hit never fired (Street Fighter
+        // II's title screen spins on BIT $2002 forever).
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        cart.chr_write(0x10, 0xFF); // bg tile 1: color 1 everywhere
+        cart.chr_write(0x18, 0x00);
+        cart.chr_write(0x20, 0xFF); // sprite tile 2: color 3 everywhere
+        cart.chr_write(0x28, 0xFF);
+        // Only coarse X=6 (x 48-55) has a background tile; tile 0 is
+        // transparent, so a sprite shifted to x=56 finds no background.
+        write_vram(&mut ppu, &mut cart, 0x2000 + 6, 1);
+        write_vram(&mut ppu, &mut cart, 0x3f00, 0x0f);
+        write_vram(&mut ppu, &mut cart, 0x3f01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3f13, 0x31);
+        // PPUMASK 0x18: bg+sprites on, left-8 clipping on.
+        ppu.write_reg(1, 0x18, &mut cart);
+        ppu.write_oam(0, 0); // Y=0 -> visible from line 1
+        ppu.write_oam(1, 2);
+        ppu.write_oam(2, 0);
+        ppu.write_oam(3, 48);
+        ppu.v = 0;
+        ppu.t = 0;
+        ppu.fine_x = 0;
+        render_line(&mut ppu, &cart, 1);
+        assert_eq!(
+            pixel(&ppu, 48, 1),
+            PALETTE[0x31],
+            "sprite must start at X=48"
+        );
+        assert_eq!(ppu.status & 0x40, 0x40, "sprite-0 hit must fire");
     }
 
     #[test]
