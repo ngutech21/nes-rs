@@ -1,0 +1,46 @@
+name: Deploy to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install just and wasm-pack
+        run: cargo install just wasm-pack
+      - name: Build web bundle
+        run: just build-web
+      # Stage only the runtime files so web/test/ is not published.
+      - name: Stage site
+        run: |
+          mkdir -p _site/fonts _site/pkg
+          cp web/index.html web/main.js _site/
+          cp web/fonts/* _site/fonts/
+          cp web/pkg/nes_wasm.js web/pkg/nes_wasm_bg.wasm _site/pkg/
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
