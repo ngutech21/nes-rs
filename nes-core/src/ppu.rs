@@ -103,9 +103,14 @@ pub struct Ppu {
     // Vblank NMI delivery follows the NTSC CPU/PPU sampling phase.
     nmi_countdown: u8,
     suppress_vblank: bool,
-    line_hit_mask: [bool; WIDTH],
-    sprite_selected: [bool; 64],
-    next_sprite_selected: [bool; 64],
+    // First x on the rendered line where sprite 0 hit an opaque background
+    // pixel; the status flag fires two dots later.
+    sprite0_hit: Option<u16>,
+    // OAM indices selected for the current/next line, in OAM order (max 8).
+    sprite_selected: [u8; 8],
+    sprite_selected_count: usize,
+    next_sprite_selected: [u8; 8],
+    next_sprite_selected_count: usize,
     overflow_dot: Option<u16>,
     frame_ready: bool,
     framebuffer: Vec<u8>,
@@ -135,9 +140,11 @@ impl Ppu {
             nmi_pending: false,
             nmi_countdown: 0,
             suppress_vblank: false,
-            line_hit_mask: [false; WIDTH],
-            sprite_selected: [false; 64],
-            next_sprite_selected: [false; 64],
+            sprite0_hit: None,
+            sprite_selected: [0; 8],
+            sprite_selected_count: 0,
+            next_sprite_selected: [0; 8],
+            next_sprite_selected_count: 0,
             overflow_dot: None,
             frame_ready: false,
             framebuffer: vec![0; WIDTH * HEIGHT * 3],
@@ -145,7 +152,33 @@ impl Ppu {
     }
 
     pub fn reset(&mut self) {
-        *self = Self::new();
+        // Reset in place so the framebuffer allocation is reused.
+        self.control = 0;
+        self.mask = 0;
+        self.status = 0;
+        self.oam_addr = 0;
+        self.oam = [0; 256];
+        self.nametables = [0; 0x1000];
+        self.palette = [0; 32];
+        self.v = 0;
+        self.t = 0;
+        self.fine_x = 0;
+        self.render_v = 0;
+        self.write_toggle = false;
+        self.data_buffer = 0;
+        self.scanline = 0;
+        self.dot = 0;
+        self.odd_frame = false;
+        self.skip_frame_pending = false;
+        self.nmi_pending = false;
+        self.nmi_countdown = 0;
+        self.suppress_vblank = false;
+        self.sprite0_hit = None;
+        self.sprite_selected_count = 0;
+        self.next_sprite_selected_count = 0;
+        self.overflow_dot = None;
+        self.frame_ready = false;
+        self.framebuffer.fill(0);
     }
 
     #[must_use]
@@ -413,7 +446,7 @@ impl Ppu {
     }
 
     fn evaluate_sprites(&mut self, line: u16) {
-        self.next_sprite_selected = [false; 64];
+        self.next_sprite_selected_count = 0;
         self.overflow_dot = None;
         if self.mask & 0x18 == 0 {
             return;
@@ -428,8 +461,10 @@ impl Ppu {
             if count < 8 {
                 let top = i16::from(self.oam[sprite * 4]) + 1;
                 if line >= top && line < top + height {
-                    self.next_sprite_selected[sprite] = true;
+                    self.next_sprite_selected[count] =
+                        u8::try_from(sprite).expect("sprite index fits in u8");
                     count += 1;
+                    self.next_sprite_selected_count = count;
                     dot += 8;
                 } else {
                     dot += 2;
@@ -472,15 +507,14 @@ impl Ppu {
             bg_opaque[x] = opaque;
         }
         let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
+        self.sprite0_hit = None;
         let mut sprite_colors = [0u8; WIDTH];
         let mut sprite_opaque = [false; WIDTH];
         let mut sprite_behind = [false; WIDTH];
         let mut sprite_zero = [false; WIDTH];
         if self.mask & 0x10 != 0 {
-            for sprite in 0..64 {
-                if !self.sprite_selected[sprite] {
-                    continue;
-                }
+            for selected in 0..self.sprite_selected_count {
+                let sprite = usize::from(self.sprite_selected[selected]);
                 let top = i16::from(self.oam[sprite * 4]) + 1;
                 let left = self.oam[sprite * 4 + 3] as usize;
                 let tile = self.oam[sprite * 4 + 1];
@@ -538,8 +572,14 @@ impl Ppu {
             } else {
                 self.palette_read(0x3F00)
             };
-            self.line_hit_mask[x] =
-                sprite_zero[x] && bg_opaque[x] && x < 255 && self.mask & 0x18 == 0x18;
+            if self.sprite0_hit.is_none()
+                && sprite_zero[x]
+                && bg_opaque[x]
+                && x < 255
+                && self.mask & 0x18 == 0x18
+            {
+                self.sprite0_hit = Some(u16::try_from(x).expect("pixel x fits in u16"));
+            }
             let rgb = PALETTE[color as usize & 0x3F];
             let offset = (y * WIDTH + x) * 3;
             self.framebuffer[offset..offset + 3].copy_from_slice(&rgb);
@@ -565,6 +605,10 @@ impl Ppu {
         if visible && self.dot == 0 {
             self.evaluate_sprites(self.scanline);
             std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
+            std::mem::swap(
+                &mut self.sprite_selected_count,
+                &mut self.next_sprite_selected_count,
+            );
             self.render_scanline(cart);
         }
         if visible && self.overflow_dot == Some(self.dot) {
@@ -572,7 +616,7 @@ impl Ppu {
             self.overflow_dot = None;
         }
         // Sprite 0 hit is visible two dots after the overlapping pixel.
-        if visible && (2..=256).contains(&self.dot) && self.line_hit_mask[(self.dot - 2) as usize] {
+        if visible && self.dot >= 2 && self.sprite0_hit == Some(self.dot - 2) {
             self.status |= 0x40;
         }
         if rendering && (visible || pre_render) {
@@ -616,8 +660,8 @@ impl Ppu {
             self.dot = 0;
             self.odd_frame = !self.odd_frame;
             self.skip_frame_pending = false;
-            self.sprite_selected = [false; 64];
-            self.next_sprite_selected = [false; 64];
+            self.sprite_selected_count = 0;
+            self.next_sprite_selected_count = 0;
             self.overflow_dot = None;
             return;
         }
@@ -629,8 +673,8 @@ impl Ppu {
                 self.scanline = 0;
                 self.odd_frame = !self.odd_frame;
                 self.skip_frame_pending = false;
-                self.sprite_selected = [false; 64];
-                self.next_sprite_selected = [false; 64];
+                self.sprite_selected_count = 0;
+                self.next_sprite_selected_count = 0;
                 self.overflow_dot = None;
             }
         }
@@ -726,6 +770,10 @@ mod tests {
         ppu.render_v = ppu.v;
         ppu.evaluate_sprites(line);
         std::mem::swap(&mut ppu.sprite_selected, &mut ppu.next_sprite_selected);
+        std::mem::swap(
+            &mut ppu.sprite_selected_count,
+            &mut ppu.next_sprite_selected_count,
+        );
         ppu.render_scanline(cart);
     }
 
@@ -751,7 +799,7 @@ mod tests {
         ppu.fine_x = 0;
         render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x31]);
-        assert!(ppu.line_hit_mask[0]);
+        assert_eq!(ppu.sprite0_hit, Some(0));
         ppu.dot = 1;
         ppu.tick(&cart);
         assert_eq!(ppu.status & 0x40, 0);

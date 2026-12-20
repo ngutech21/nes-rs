@@ -90,7 +90,6 @@ impl Envelope {
 #[allow(clippy::struct_excessive_bools)]
 struct Pulse {
     length: u8,
-    length_halt: bool,
     duty: u8,
     env: Envelope,
     sweep_enabled: bool,
@@ -112,7 +111,6 @@ impl Pulse {
     const fn new(two_s_complement: bool) -> Self {
         Self {
             length: 0,
-            length_halt: false,
             duty: 0,
             env: Envelope::new(),
             sweep_enabled: false,
@@ -158,8 +156,9 @@ impl Pulse {
     }
 
     /// Clocked by the half frame: length counter and sweep unit.
+    /// The length halt shares bit 5 with the envelope loop flag.
     const fn half_frame(&mut self) {
-        if !self.length_halt && self.length > 0 {
+        if !self.env.loop_flag && self.length > 0 {
             self.length -= 1;
         }
         if self.sweep_counter == 0 && self.sweep_enabled && self.sweep_shift != 0 && !self.muted {
@@ -346,8 +345,8 @@ pub struct Apu {
     half_cycle: bool,
     irq_inhibit: bool,
     ext_sync: bool,
+    // Level-triggered frame IRQ; cleared by a $4015 status read.
     frame_irq: bool,
-    irq_pending: bool,
     // CPU cycles toward the next audio-rate sample, and the recorded queue.
     sample_phase: u32,
     samples: Vec<[u8; 4]>,
@@ -366,7 +365,6 @@ impl Apu {
             irq_inhibit: false,
             ext_sync: false,
             frame_irq: false,
-            irq_pending: false,
             sample_phase: 0,
             samples: Vec::new(),
         }
@@ -383,7 +381,6 @@ impl Apu {
                 match addr & 3 {
                     0 => {
                         pulse.duty = value >> 6;
-                        pulse.length_halt = value & 0x20 != 0;
                         pulse.env.loop_flag = value & 0x20 != 0;
                         pulse.env.constant = value & 0x10 != 0;
                         pulse.env.volume = value & 0x0F;
@@ -454,7 +451,6 @@ impl Apu {
                 self.seq_step = 0;
                 if self.irq_inhibit {
                     self.frame_irq = false;
-                    self.irq_pending = false;
                 }
                 if self.ext_sync {
                     // Writing the sync bit also generates quarter and half frame clocks.
@@ -484,7 +480,6 @@ impl Apu {
             status |= 0x40;
         }
         self.frame_irq = false;
-        self.irq_pending = false;
         status
     }
 
@@ -528,12 +523,6 @@ impl Apu {
         std::mem::take(&mut self.samples)
     }
 
-    pub const fn take_irq(&mut self) -> bool {
-        let pending = self.irq_pending;
-        self.irq_pending = false;
-        pending
-    }
-
     #[must_use]
     pub const fn irq_asserted(&self) -> bool {
         self.frame_irq
@@ -566,7 +555,6 @@ impl Apu {
         }
         if !self.ext_sync && step == 3 && !self.irq_inhibit {
             self.frame_irq = true;
-            self.irq_pending = true;
         }
     }
 
@@ -622,8 +610,7 @@ mod tests {
         apu.write_reg(0x4017, 0);
         apu.clock(29_828);
         assert!(apu.irq_asserted());
-        assert!(apu.take_irq());
-        assert!(!apu.take_irq());
+        // Level-triggered: polling does not clear it, only a status read does.
         assert!(apu.irq_asserted());
         apu.read_status();
         assert!(!apu.irq_asserted());
