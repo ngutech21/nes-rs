@@ -66,8 +66,8 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### M3. No dummy reads/writes (indexed, page-cross, RMW) — Confirmed (design limitation)
 `nes-core/src/cpu.rs:157-199, 767-772, 892-898`: cycle counts are right, but the remainder is clocked without a bus access and RMW does read-then-write only. `LDA $2002,X` crossing a page should dummy-read `$2002` (clearing vblank); `STA $4016,X` should advance the shift register. RAM/ROM results are unaffected. **Fix:** dummy accesses in `address()`/RMW paths, or document I/O side effects as instruction-granular.
 
-### M4. Sprite evaluation/rendering all happens at dot 0 — Confirmed (design limitation)
-`ppu.rs:565-570`: whole scanline rendered and next line evaluated at dot 0. Hardware evaluates during dots 65–256 and fetches patterns during 257–320. Mid-scanline OAM DMA / `PPUSCROLL` writes therefore take effect differently than hardware. **Fix:** progressive evaluation, at minimum evaluate line 0 during pre-render and snapshot OAM/patterns at fetch time. (Underpins H6.)
+### M4. Sprite evaluation/rendering all happens at dot 0 — Confirmed, fixed 2026-12-20 (progressive per-dot rendering: background fetch pipeline, sprite evaluation at dot 65 for the next line, pattern fetches at dot 257, sprite-0 hit per pixel)
+`ppu.rs`: background pixels are output per dot from shift registers fetched every 8 dots (328/336 for the next line's first tiles); sprites are evaluated at dot 65 and their patterns fetched at dot 257, so mid-scanline `$2005`/`$2006` and OAM writes take effect at fetch time. Sprite overflow is held in a next-line slot and transferred at dot 257 so it fires on its own line. (Underpins H6.)
 
 ### M5. No open-bus behaviour — Confirmed
 `bus.rs:80-93` returns `0` for `$4000-$4014`, `$4018-$5FFF` and other unmapped space; `ppu.rs:288` returns `0` for write-only PPU registers. Hardware returns the last bus value. **Fix:** track last bus value in `Bus` and return it for unmapped/write-only reads.

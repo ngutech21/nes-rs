@@ -108,8 +108,11 @@ fn rendering_rom_frame_hashes_match_golden_values() {
 
 const GOLDEN_FRAME_COUNT: usize = 4;
 // The fixture scene is static after warm-up, so later frames repeat.
+// Frame 1 differs from the steady-state frames because the ROM enables
+// rendering mid-frame while initializing; per-dot rendering shows the
+// partial warm-up line instead of a whole-line snapshot.
 const GOLDEN_HASHES: [u64; GOLDEN_FRAME_COUNT] = [
-    15_937_742_296_687_664_981,
+    3_748_031_876_765_286_693,
     15_800_366_729_906_214_821,
     15_800_366_729_906_214_821,
     15_800_366_729_906_214_821,

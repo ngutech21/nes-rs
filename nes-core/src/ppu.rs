@@ -79,6 +79,31 @@ const PALETTE: [[u8; 3]; 64] = [
     [0, 0, 0],
 ];
 
+#[derive(Clone, Copy)]
+struct SpritePixel {
+    // Pattern bits (MSB first); shifted left as pixels are output.
+    low: u16,
+    high: u16,
+    // Screen pixels still to skip before this sprite is active; 256 = unused.
+    x_left: u16,
+    palette: u8,
+    behind: bool,
+    is_zero: bool,
+}
+
+impl SpritePixel {
+    const fn unused() -> Self {
+        Self {
+            low: 0,
+            high: 0,
+            x_left: 256,
+            palette: 0,
+            behind: false,
+            is_zero: false,
+        }
+    }
+}
+
 // Hardware flags are independent state bits rather than a state machine.
 #[allow(clippy::struct_excessive_bools)]
 pub struct Ppu {
@@ -92,7 +117,6 @@ pub struct Ppu {
     v: u16,
     t: u16,
     fine_x: u8,
-    render_v: u16,
     write_toggle: bool,
     data_buffer: u8,
     scanline: u16,
@@ -105,13 +129,28 @@ pub struct Ppu {
     suppress_vblank: bool,
     // First x on the rendered line where sprite 0 hit an opaque background
     // pixel; the status flag fires two dots later.
-    sprite0_hit: Option<u16>,
+    sprite0_pending: Option<u16>,
+    // Background fetch shift registers (16 pixels, MSB first) and the
+    // attribute palette bits replicated per 8-pixel tile.
+    bg_low: u16,
+    bg_high: u16,
+    attr_low: u16,
+    attr_high: u16,
+    sprite_shifts: [SpritePixel; 8],
+    // First visible line after reset has no 328/336 fetches yet.
+    bg_primed: bool,
     // OAM indices selected for the current/next line, in OAM order (max 8).
     sprite_selected: [u8; 8],
     sprite_selected_count: usize,
     next_sprite_selected: [u8; 8],
     next_sprite_selected_count: usize,
     overflow_dot: Option<u16>,
+    // Scanline `overflow_dot` belongs to (evaluation runs a line ahead).
+    overflow_scanline: u16,
+    // Overflow detected for the next line, transferred at dot 257 so the
+    // current line's pending overflow can still fire at its own dot.
+    overflow_next_dot: Option<u16>,
+    overflow_next_scanline: u16,
     frame_ready: bool,
     framebuffer: Vec<u8>,
 }
@@ -130,7 +169,6 @@ impl Ppu {
             v: 0,
             t: 0,
             fine_x: 0,
-            render_v: 0,
             write_toggle: false,
             data_buffer: 0,
             scanline: 0,
@@ -140,12 +178,21 @@ impl Ppu {
             nmi_pending: false,
             nmi_countdown: 0,
             suppress_vblank: false,
-            sprite0_hit: None,
+            sprite0_pending: None,
+            bg_low: 0,
+            bg_high: 0,
+            attr_low: 0,
+            attr_high: 0,
+            sprite_shifts: [SpritePixel::unused(); 8],
+            bg_primed: false,
             sprite_selected: [0; 8],
             sprite_selected_count: 0,
             next_sprite_selected: [0; 8],
             next_sprite_selected_count: 0,
             overflow_dot: None,
+            overflow_scanline: 0,
+            overflow_next_dot: None,
+            overflow_next_scanline: 0,
             frame_ready: false,
             framebuffer: vec![0; WIDTH * HEIGHT * 3],
         }
@@ -163,7 +210,6 @@ impl Ppu {
         self.v = 0;
         self.t = 0;
         self.fine_x = 0;
-        self.render_v = 0;
         self.write_toggle = false;
         self.data_buffer = 0;
         self.scanline = 0;
@@ -173,10 +219,19 @@ impl Ppu {
         self.nmi_pending = false;
         self.nmi_countdown = 0;
         self.suppress_vblank = false;
-        self.sprite0_hit = None;
+        self.sprite0_pending = None;
+        self.bg_low = 0;
+        self.bg_high = 0;
+        self.attr_low = 0;
+        self.attr_high = 0;
+        self.sprite_shifts = [SpritePixel::unused(); 8];
+        self.bg_primed = false;
         self.sprite_selected_count = 0;
         self.next_sprite_selected_count = 0;
         self.overflow_dot = None;
+        self.overflow_scanline = 0;
+        self.overflow_next_dot = None;
+        self.overflow_next_scanline = 0;
         self.frame_ready = false;
         self.framebuffer.fill(0);
     }
@@ -406,49 +461,15 @@ impl Ppu {
         self.v = (self.v & !0x7BE0) | (self.t & 0x7BE0);
     }
 
-    fn background_pixel(&self, cart: &Cartridge, x: usize, scroll: u16) -> (u8, bool) {
-        if self.mask & 0x08 == 0 || (x < 8 && self.mask & 0x04 == 0) {
-            return (0, false);
-        }
-        let coarse_x = (scroll & 0x1F) as usize;
-        let coarse_y = ((scroll >> 5) & 0x1F) as usize;
-        let fine_y = ((scroll >> 12) & 7) as usize;
-        let base_table = (scroll >> 10) & 3;
-        let pixel = x + self.fine_x as usize;
-        let tile_x = coarse_x + pixel / 8;
-        let table = base_table ^ u16::try_from((tile_x / 32) & 1).expect("tile table fits in u16");
-        let tile_x = tile_x & 31;
-        let within_x = pixel & 7;
-        let nt_addr = 0x2000
-            | (table << 10)
-            | u16::try_from(coarse_y * 32 + tile_x).expect("nametable address fits in u16");
-        let tile = self.read_memory(nt_addr, cart);
-        let attr_addr = 0x2000
-            | (table << 10)
-            | 0x03C0
-            | u16::try_from((coarse_y / 4) * 8 + tile_x / 4)
-                .expect("attribute address fits in u16");
-        let attr = self.read_memory(attr_addr, cart);
-        let shift = ((coarse_y & 2) << 1) | (tile_x & 2);
-        let palette_high = (attr >> shift) & 3;
-        let pattern_base = if self.control & 0x10 != 0 { 0x1000 } else { 0 };
-        let pattern_addr = pattern_base
-            | (u16::from(tile) * 16 + u16::try_from(fine_y).expect("fine Y fits in u16"));
-        let low = self.read_memory(pattern_addr, cart);
-        let high = self.read_memory(pattern_addr + 8, cart);
-        let bit = 7 - within_x;
-        let color = ((low >> bit) & 1) | (((high >> bit) & 1) << 1);
-        if color == 0 {
-            (0, false)
-        } else {
-            (((palette_high << 2) | color), true)
-        }
+    const fn reverse_bits(byte: u8) -> u8 {
+        byte.reverse_bits()
     }
 
     fn evaluate_sprites(&mut self, line: u16) {
         self.next_sprite_selected_count = 0;
-        self.overflow_dot = None;
-        if self.mask & 0x18 == 0 {
+        self.overflow_next_dot = None;
+        if line >= u16::try_from(HEIGHT).expect("frame height fits in u16") || self.mask & 0x18 == 0
+        {
             return;
         }
         let height = if self.control & 0x20 != 0 { 16 } else { 8 };
@@ -481,7 +502,8 @@ impl Ppu {
                 let top = i16::from(value) + 1;
                 if line >= top && line < top + height {
                     if dot < 256 {
-                        self.overflow_dot = Some(dot + 1);
+                        self.overflow_next_dot = Some(dot + 1);
+                        self.overflow_next_scanline = line.cast_unsigned();
                     }
                     return;
                 }
@@ -493,96 +515,206 @@ impl Ppu {
         }
     }
 
-    fn render_scanline(&mut self, cart: &Cartridge) {
-        if self.scanline >= u16::try_from(HEIGHT).expect("frame height fits in u16") {
-            return;
+    /// Fetches one background tile for the current `v`, inserting it into the
+    /// high (first) or low (next) half of the shift registers.
+    fn fetch_bg_tile(&mut self, cart: &Cartridge, high: bool) {
+        let coarse_x = (self.v & 0x1F) as usize;
+        let coarse_y = ((self.v >> 5) & 0x1F) as usize;
+        let fine_y = ((self.v >> 12) & 7) as usize;
+        let table = (self.v >> 10) & 3;
+        let nt_addr = 0x2000
+            | (table << 10)
+            | u16::try_from(coarse_y * 32 + coarse_x).expect("nametable address fits in u16");
+        let tile = self.read_memory(nt_addr, cart);
+        let attr_addr = 0x2000
+            | (table << 10)
+            | 0x03C0
+            | u16::try_from((coarse_y / 4) * 8 + coarse_x / 4)
+                .expect("attribute address fits in u16");
+        let attr = self.read_memory(attr_addr, cart);
+        let shift = ((coarse_y & 2) << 1) | (coarse_x & 2);
+        let palette_high = (attr >> shift) & 3;
+        let pattern_base = if self.control & 0x10 != 0 { 0x1000 } else { 0 };
+        let pattern_addr = pattern_base
+            | (u16::from(tile) * 16 + u16::try_from(fine_y).expect("fine Y fits in u16"));
+        let low = self.read_memory(pattern_addr, cart);
+        let high_pat = self.read_memory(pattern_addr + 8, cart);
+        let attr_low_bit = if palette_high & 1 != 0 { 0xFFu16 } else { 0 };
+        let attr_high_bit = if palette_high & 2 != 0 { 0xFFu16 } else { 0 };
+        if high {
+            self.bg_low = (self.bg_low & 0x00FF) | (u16::from(low) << 8);
+            self.bg_high = (self.bg_high & 0x00FF) | (u16::from(high_pat) << 8);
+            self.attr_low = (self.attr_low & 0x00FF) | (attr_low_bit << 8);
+            self.attr_high = (self.attr_high & 0x00FF) | (attr_high_bit << 8);
+        } else {
+            self.bg_low = (self.bg_low & 0xFF00) | u16::from(low);
+            self.bg_high = (self.bg_high & 0xFF00) | u16::from(high_pat);
+            self.attr_low = (self.attr_low & 0xFF00) | attr_low_bit;
+            self.attr_high = (self.attr_high & 0xFF00) | attr_high_bit;
         }
-        let y = self.scanline as usize;
-        let scroll = self.render_v;
-        let mut bg_colors = [0u8; WIDTH];
-        let mut bg_opaque = [false; WIDTH];
-        for x in 0..WIDTH {
-            let (color, opaque) = self.background_pixel(cart, x, scroll);
-            bg_colors[x] = color;
-            bg_opaque[x] = opaque;
-        }
-        let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
-        self.sprite0_hit = None;
-        let mut sprite_colors = [0u8; WIDTH];
-        let mut sprite_opaque = [false; WIDTH];
-        let mut sprite_behind = [false; WIDTH];
-        let mut sprite_zero = [false; WIDTH];
-        if self.mask & 0x10 != 0 {
-            for selected in 0..self.sprite_selected_count {
-                let sprite = usize::from(self.sprite_selected[selected]);
-                let top = i16::from(self.oam[sprite * 4]) + 1;
-                let left = self.oam[sprite * 4 + 3] as usize;
-                let tile = self.oam[sprite * 4 + 1];
-                let attr = self.oam[sprite * 4 + 2];
-                let row = self.scanline.cast_signed() - top;
-                // OAM may change after evaluation, including during DMA.
-                if row < 0 || row >= height {
-                    continue;
-                }
-                let mut row = usize::try_from(row).expect("sprite row is nonnegative");
-                if attr & 0x80 != 0 {
-                    row = usize::try_from(height - 1).expect("sprite height is positive") - row;
-                }
-                let (pattern_base, tile_index) = if height == 16 {
-                    (
-                        u16::from(tile & 1) * 0x1000,
-                        u16::from(tile & 0xFE)
-                            + u16::try_from(row / 8).expect("sprite row fits in u16"),
-                    )
-                } else {
-                    (
-                        if self.control & 0x08 != 0 { 0x1000 } else { 0 },
-                        u16::from(tile),
-                    )
-                };
-                let row_in_tile = row & 7;
-                let pattern_addr = pattern_base
-                    | (tile_index * 16 + u16::try_from(row_in_tile).expect("tile row fits in u16"));
-                let low = self.read_memory(pattern_addr, cart);
-                let high = self.read_memory(pattern_addr + 8, cart);
-                for col in 0..8 {
-                    let x = left + col;
-                    if x >= WIDTH || (x < 8 && self.mask & 0x02 == 0) {
-                        continue;
-                    }
-                    let source_col = if attr & 0x40 != 0 { 7 - col } else { col };
-                    let bit = 7 - source_col;
-                    let color = ((low >> bit) & 1) | (((high >> bit) & 1) << 1);
-                    if color == 0 || sprite_opaque[x] {
-                        continue;
-                    }
-                    sprite_opaque[x] = true;
-                    sprite_colors[x] = 0x10 | ((attr & 3) << 2) | color;
-                    sprite_behind[x] = attr & 0x20 != 0;
-                    sprite_zero[x] = sprite == 0;
-                }
-            }
-        }
+    }
 
-        for x in 0..WIDTH {
-            let color = if sprite_opaque[x] && (!bg_opaque[x] || !sprite_behind[x]) {
-                self.palette_read(0x3F00 | u16::from(sprite_colors[x]))
-            } else if bg_opaque[x] {
-                self.palette_read(0x3F00 | u16::from(bg_colors[x]))
-            } else {
-                self.palette_read(0x3F00)
-            };
-            if self.sprite0_hit.is_none()
-                && sprite_zero[x]
-                && bg_opaque[x]
-                && x < 255
-                && self.mask & 0x18 == 0x18
-            {
-                self.sprite0_hit = Some(u16::try_from(x).expect("pixel x fits in u16"));
+    /// Fetches sprite patterns for the selected sprites of `line` into the
+    /// sprite shift registers. Called at dot 257 for the next scanline.
+    fn fetch_sprite_patterns(&mut self, cart: &Cartridge, line: u16) {
+        self.sprite_shifts = [SpritePixel::unused(); 8];
+        let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
+        for (slot, &sprite) in self
+            .sprite_selected
+            .iter()
+            .take(self.sprite_selected_count)
+            .enumerate()
+        {
+            let sprite = usize::from(sprite);
+            let top = i16::from(self.oam[sprite * 4]) + 1;
+            let left = self.oam[sprite * 4 + 3];
+            let tile = self.oam[sprite * 4 + 1];
+            let attr = self.oam[sprite * 4 + 2];
+            let mut row = line.cast_signed() - top;
+            if row < 0 || row >= height {
+                continue;
             }
-            let rgb = PALETTE[color as usize & 0x3F];
-            let offset = (y * WIDTH + x) * 3;
-            self.framebuffer[offset..offset + 3].copy_from_slice(&rgb);
+            if attr & 0x80 != 0 {
+                row = height - 1 - row;
+            }
+            let row = usize::try_from(row).expect("sprite row is nonnegative");
+            let (pattern_base, tile_index) = if height == 16 {
+                (
+                    u16::from(tile & 1) * 0x1000,
+                    u16::from(tile & 0xFE)
+                        + u16::try_from(row / 8).expect("sprite row fits in u16"),
+                )
+            } else {
+                (
+                    if self.control & 0x08 != 0 { 0x1000 } else { 0 },
+                    u16::from(tile),
+                )
+            };
+            let pattern_addr = pattern_base
+                | (tile_index * 16 + u16::try_from(row & 7).expect("sprite row fits in u16"));
+            let mut low = self.read_memory(pattern_addr, cart);
+            let mut high = self.read_memory(pattern_addr + 8, cart);
+            if attr & 0x40 != 0 {
+                low = Self::reverse_bits(low);
+                high = Self::reverse_bits(high);
+            }
+            self.sprite_shifts[slot] = SpritePixel {
+                low: u16::from(low) << 8,
+                high: u16::from(high) << 8,
+                x_left: u16::from(left),
+                palette: attr & 3,
+                behind: attr & 0x20 != 0,
+                is_zero: sprite == 0,
+            };
+        }
+    }
+
+    /// Outputs one pixel for the current dot (dot 1 = screen x 0).
+    fn render_pixel(&mut self) {
+        let x = (self.dot - 1) as usize;
+        let y = self.scanline as usize;
+        let fine_x = self.fine_x as usize;
+        let bit = 15 - fine_x;
+        let (bg_color, bg_opaque) = if self.mask & 0x08 != 0 && !(x < 8 && self.mask & 0x04 == 0) {
+            let color = ((self.bg_low >> bit) & 1) | (((self.bg_high >> bit) & 1) << 1);
+            if color == 0 {
+                (0, false)
+            } else {
+                let palette_high =
+                    ((self.attr_low >> bit) & 1) | (((self.attr_high >> bit) & 1) << 1);
+                (((palette_high << 2) | color), true)
+            }
+        } else {
+            (0, false)
+        };
+        let mut sprite_pixel: Option<(u8, bool)> = None;
+        let mut sprite0_opaque = false;
+        if self.mask & 0x10 != 0 && !(x < 8 && self.mask & 0x02 == 0) {
+            for slot in &mut self.sprite_shifts {
+                let pixel = if slot.x_left == 0 {
+                    let color =
+                        u8::try_from(((slot.low >> 15) & 1) | (((slot.high >> 15) & 1) << 1))
+                            .expect("sprite color fits in u8");
+                    if color == 0 {
+                        None
+                    } else {
+                        Some((0x10 | (slot.palette << 2) | color, slot.behind))
+                    }
+                } else {
+                    None
+                };
+                if let Some((color, behind)) = pixel {
+                    if slot.is_zero {
+                        sprite0_opaque = true;
+                    }
+                    if sprite_pixel.is_none() {
+                        sprite_pixel = Some((color, behind));
+                    }
+                }
+                if slot.x_left == 0 {
+                    slot.low <<= 1;
+                    slot.high <<= 1;
+                } else if slot.x_left < 256 {
+                    slot.x_left -= 1;
+                }
+            }
+        }
+        if self.sprite0_pending.is_none()
+            && sprite0_opaque
+            && bg_opaque
+            && x < 255
+            && self.mask & 0x18 == 0x18
+        {
+            self.sprite0_pending = Some(self.dot - 1);
+        }
+        let color = if let Some((sprite_color, behind)) = sprite_pixel {
+            if !bg_opaque || !behind {
+                self.palette_read(0x3F00 | u16::from(sprite_color))
+            } else {
+                self.palette_read(0x3F00 | bg_color)
+            }
+        } else if bg_opaque {
+            self.palette_read(0x3F00 | bg_color)
+        } else {
+            self.palette_read(0x3F00)
+        };
+        let rgb = PALETTE[color as usize & 0x3F];
+        let offset = (y * WIDTH + x) * 3;
+        self.framebuffer[offset..offset + 3].copy_from_slice(&rgb);
+        self.bg_low <<= 1;
+        self.bg_high <<= 1;
+        self.attr_low <<= 1;
+        self.attr_high <<= 1;
+    }
+
+    /// Background fetches, loopy increments, and the dot-257 activation of
+    /// the next line's sprites. Only called while rendering is enabled.
+    fn tick_fetch_and_scroll(&mut self, cart: &Cartridge, pre_render: bool) {
+        if self.dot == 328 {
+            self.fetch_bg_tile(cart, true);
+        } else if self.dot == 336 || ((8..=256).contains(&self.dot) && self.dot.is_multiple_of(8)) {
+            self.fetch_bg_tile(cart, false);
+        }
+        if (self.dot >= 8 && self.dot <= 256 && self.dot.is_multiple_of(8))
+            || self.dot == 328
+            || self.dot == 336
+        {
+            self.increment_x();
+        }
+        if self.dot == 256 {
+            self.increment_y();
+        }
+        if self.dot == 257 {
+            self.copy_horizontal();
+            std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
+            std::mem::swap(
+                &mut self.sprite_selected_count,
+                &mut self.next_sprite_selected_count,
+            );
+            let next_line = if pre_render { 0 } else { self.scanline + 1 };
+            self.overflow_dot = self.overflow_next_dot.take();
+            self.overflow_scanline = self.overflow_next_scanline;
+            self.fetch_sprite_patterns(cart, next_line);
         }
     }
 
@@ -603,36 +735,45 @@ impl Ppu {
             }
         }
         if visible && self.dot == 0 {
-            self.evaluate_sprites(self.scanline);
-            std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
-            std::mem::swap(
-                &mut self.sprite_selected_count,
-                &mut self.next_sprite_selected_count,
-            );
-            self.render_scanline(cart);
+            self.sprite0_pending = None;
+            if !self.bg_primed {
+                self.bg_primed = true;
+                if rendering {
+                    // First line after reset: no 328/336 fetches have run yet.
+                    self.fetch_bg_tile(cart, true);
+                    self.increment_x();
+                    self.fetch_bg_tile(cart, false);
+                    self.increment_x();
+                }
+            }
         }
-        if visible && self.overflow_dot == Some(self.dot) {
+        if visible && (1..=256).contains(&self.dot) {
+            self.render_pixel();
+        }
+        if visible && self.dot == 65 {
+            // Evaluate the next scanline while this one is rendering.
+            let next_line = self.scanline + 1;
+            if next_line < u16::try_from(HEIGHT).expect("frame height fits in u16") {
+                self.evaluate_sprites(next_line);
+            } else {
+                self.next_sprite_selected_count = 0;
+                self.overflow_dot = None;
+            }
+        }
+        if pre_render && self.dot == 65 {
+            self.evaluate_sprites(0);
+        }
+        if visible && self.overflow_dot == Some(self.dot) && self.overflow_scanline == self.scanline
+        {
             self.status |= 0x20;
             self.overflow_dot = None;
         }
         // Sprite 0 hit is visible two dots after the overlapping pixel.
-        if visible && self.dot >= 2 && self.sprite0_hit == Some(self.dot - 2) {
+        if visible && self.dot >= 2 && self.sprite0_pending == Some(self.dot - 2) {
             self.status |= 0x40;
         }
         if rendering && (visible || pre_render) {
-            if self.dot >= 8 && self.dot <= 256 && self.dot.is_multiple_of(8)
-                || self.dot == 328
-                || self.dot == 336
-            {
-                self.increment_x();
-            }
-            if self.dot == 256 {
-                self.increment_y();
-            }
-            if self.dot == 257 {
-                self.copy_horizontal();
-                self.render_v = self.v;
-            }
+            self.tick_fetch_and_scroll(cart, pre_render);
         }
         if self.scanline == 241 && self.dot == 1 {
             if self.suppress_vblank {
@@ -648,11 +789,11 @@ impl Ppu {
         if pre_render {
             if self.dot == 1 {
                 self.status &= !0xE0;
+                self.sprite0_pending = None;
                 self.overflow_dot = None;
             }
             if (280..=304).contains(&self.dot) && rendering {
                 self.copy_vertical();
-                self.render_v = self.v;
             }
         }
         if skip_frame_dot {
@@ -660,9 +801,6 @@ impl Ppu {
             self.dot = 0;
             self.odd_frame = !self.odd_frame;
             self.skip_frame_pending = false;
-            self.sprite_selected_count = 0;
-            self.next_sprite_selected_count = 0;
-            self.overflow_dot = None;
             return;
         }
         self.dot += 1;
@@ -673,9 +811,6 @@ impl Ppu {
                 self.scanline = 0;
                 self.odd_frame = !self.odd_frame;
                 self.skip_frame_pending = false;
-                self.sprite_selected_count = 0;
-                self.next_sprite_selected_count = 0;
-                self.overflow_dot = None;
             }
         }
     }
@@ -767,14 +902,17 @@ mod tests {
     fn render_line(ppu: &mut Ppu, cart: &Cartridge, line: u16) {
         ppu.scanline = line;
         ppu.dot = 0;
-        ppu.render_v = ppu.v;
+        ppu.bg_primed = false;
         ppu.evaluate_sprites(line);
         std::mem::swap(&mut ppu.sprite_selected, &mut ppu.next_sprite_selected);
         std::mem::swap(
             &mut ppu.sprite_selected_count,
             &mut ppu.next_sprite_selected_count,
         );
-        ppu.render_scanline(cart);
+        ppu.overflow_dot = ppu.overflow_next_dot.take();
+        ppu.overflow_scanline = ppu.overflow_next_scanline;
+        ppu.fetch_sprite_patterns(cart, line);
+        ppu.advance(257, cart);
     }
 
     #[test]
@@ -799,13 +937,12 @@ mod tests {
         ppu.fine_x = 0;
         render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x31]);
-        assert_eq!(ppu.sprite0_hit, Some(0));
-        ppu.dot = 1;
-        ppu.tick(&cart);
-        assert_eq!(ppu.status & 0x40, 0);
-        ppu.tick(&cart);
+        assert_eq!(ppu.sprite0_pending, Some(0));
         assert_eq!(ppu.status & 0x40, 0x40);
         ppu.write_oam(2, 0x20);
+        ppu.v = 0;
+        ppu.t = 0;
+        ppu.fine_x = 0;
         render_line(&mut ppu, &cart, 1);
         assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x21]);
     }
@@ -848,6 +985,35 @@ mod tests {
     }
 
     #[test]
+    fn mid_scanline_2006_write_changes_the_next_fetch() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        // Tile 1: color 1; tile 2: color 2.
+        cart.chr_write(0x10, 0xFF);
+        cart.chr_write(0x18, 0x00);
+        cart.chr_write(0x20, 0x00);
+        cart.chr_write(0x28, 0xFF);
+        write_vram(&mut ppu, &mut cart, 0x2000, 1);
+        write_vram(&mut ppu, &mut cart, 0x2001, 2);
+        write_vram(&mut ppu, &mut cart, 0x3F00, 0x0F);
+        write_vram(&mut ppu, &mut cart, 0x3F01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3F02, 0x22);
+        ppu.write_reg(1, 0x0C, &mut cart);
+        ppu.v = 0;
+        ppu.t = 0;
+        ppu.fine_x = 0;
+        ppu.scanline = 0;
+        ppu.dot = 0;
+        ppu.advance(8, &cart); // dots 0..=7: pixels 0..=6 from tile 1
+        // Mid-line: point v at coarse X=1 so the dot-8 fetch reads tile 2.
+        ppu.write_reg(6, 0x20, &mut cart);
+        ppu.write_reg(6, 0x01, &mut cart);
+        ppu.advance(9, &cart); // dots 8..=16: pixels 7..=15
+        assert_eq!(pixel(&ppu, 0, 0), PALETTE[0x21]);
+        assert_eq!(pixel(&ppu, 8, 0), PALETTE[0x22]);
+    }
+
+    #[test]
     fn sprite_overflow_is_reported_after_eight_sprites() {
         let mut ppu = Ppu::new();
         let mut cart = Cartridge::empty();
@@ -861,10 +1027,9 @@ mod tests {
             );
         }
         render_line(&mut ppu, &cart, 1);
-        assert_eq!(ppu.overflow_dot, Some(130));
-        ppu.dot = 130;
-        ppu.tick(&cart);
+        // The overflow fires at dot 130 while the line renders.
         assert_eq!(ppu.status & 0x20, 0x20);
+        assert_eq!(ppu.overflow_dot, None);
     }
 
     #[test]
@@ -904,7 +1069,7 @@ mod tests {
         ppu.write_oam(8 * 4, 248);
         ppu.write_oam(9 * 4 + 1, 128);
         ppu.evaluate_sprites(129);
-        assert_eq!(ppu.overflow_dot, Some(132));
+        assert_eq!(ppu.overflow_next_dot, Some(132));
     }
 
     #[test]
@@ -933,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn pre_render_vertical_copy_refreshes_render_v() {
+    fn pre_render_vertical_copy_updates_v() {
         let mut ppu = Ppu::new();
         let cart = Cartridge::empty();
         ppu.mask = 0x18;
@@ -941,10 +1106,8 @@ mod tests {
         ppu.dot = 280;
         ppu.v = 0x1234;
         ppu.t = 0x4321;
-        ppu.render_v = 0x5555;
         ppu.advance(1, &cart);
-        assert_eq!(ppu.render_v, ppu.v);
-        assert_eq!(ppu.render_v & 0x7be0, ppu.t & 0x7be0);
+        assert_eq!(ppu.v & 0x7be0, ppu.t & 0x7be0);
     }
 
     #[test]
@@ -1023,7 +1186,6 @@ mod tests {
         }
         ppu.write_reg(1, 0x1e, &mut cart);
         ppu.v = 4;
-        ppu.render_v = 4;
         ppu.t = 4;
         ppu.fine_x = 4;
         ppu.advance(241 * 341 + 2, &cart);
