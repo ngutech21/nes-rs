@@ -5,6 +5,25 @@ await init();
 const canvas = document.getElementById('screen');
 const emulator = new Emulator();
 const led = document.getElementById('led');
+const hint = document.getElementById('cart-hint');
+const status = document.getElementById('cart-status');
+
+// Status line is separate from the hint (cart name): prefixes distinguish
+// loading, load (parse/setup) rejection, and runtime frame errors, and the
+// full message is kept on title since the line may wrap long messages.
+function showStatus(message, isError = false) {
+  if (status.textContent === message && status.classList.contains('error') === isError) return;
+  status.textContent = message;
+  status.title = message;
+  status.classList.toggle('error', isError);
+}
+
+function clearStatus() {
+  status.textContent = '';
+  status.title = '';
+  status.classList.remove('error');
+}
+
 const padBtns = {};
 for (const el of document.querySelectorAll('[data-btn]')) padBtns[el.dataset.btn] = el;
 let running = false;
@@ -63,6 +82,7 @@ document.getElementById('rom').addEventListener('change', async (event) => {
   // `change` when the selection differs, so without this re-picking the
   // same ROM after a successful load would be a silent no-op.
   event.target.value = '';
+  showStatus(`LOADING ${file.name}…`);
   let bytes;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
@@ -91,8 +111,7 @@ document.getElementById('rom').addEventListener('change', async (event) => {
           // A failed frame must not kill the loop: drop any stranded samples and
           // surface the error instead of freezing silently.
           try { emulator.audio_samples(); } catch { /* keep the loop alive */ }
-          document.getElementById('cart-hint').textContent =
-            `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+          showStatus(`FRAME ERROR: ${error instanceof Error ? error.message : String(error)}`, true);
           led.classList.remove('on');
         } finally {
           requestAnimationFrame(loop);
@@ -104,20 +123,16 @@ document.getElementById('rom').addEventListener('change', async (event) => {
   } catch (error) {
     // Nothing was committed: load_rom only replaces the cartridge on
     // success and audio setup runs before it, so the emulator and
-    // lastRom still hold the previous ROM. Restore its name in the hint
-    // instead of leaving an ERROR beside a still-running game; keep the
-    // reason on title (and in the hint when there is no previous ROM).
-    const message = error instanceof Error ? error.message : String(error);
-    const hint = document.getElementById('cart-hint');
-    hint.title = message;
-    hint.textContent = lastRomName ?? `ERROR: ${message}`;
+    // lastRom still hold the previous ROM. Keep its name in the hint and
+    // report the rejection on the status line instead.
+    hint.textContent = lastRomName ?? 'INSERT CARTRIDGE (.NES)';
+    showStatus(`LOAD ERROR: ${error instanceof Error ? error.message : String(error)}`, true);
     return;
   }
   lastRom = bytes;
   lastRomName = file.name;
-  const hint = document.getElementById('cart-hint');
   hint.textContent = file.name;
-  hint.title = '';
+  clearStatus();
   led.classList.toggle('on', powerOn);
 });
 
