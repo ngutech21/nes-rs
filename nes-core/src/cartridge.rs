@@ -74,6 +74,11 @@ impl Cartridge {
         let chr_pages = data[5] as usize;
         let flags6 = data[6];
         let flags7 = data[7];
+        // NES 2.0 (flags7 bits 2-3 = 0b10) stores PRG/CHR sizes in bytes
+        // 9-10, not 4-5; reject it rather than mistranslating sizes.
+        if flags7 & 0x0C == 0x08 {
+            return Err(CartridgeError("NES 2.0 headers are not supported".into()));
+        }
         let mapper = (flags6 >> 4) | (flags7 & 0xF0);
         if mapper > 1 {
             return Err(CartridgeError(format!("unsupported mapper {mapper}")));
@@ -109,6 +114,14 @@ impl Cartridge {
                 if !prg_pages.is_power_of_two() {
                     return Err(CartridgeError(format!(
                         "MMC1 PRG size {prg_pages} pages is not a power of two"
+                    )));
+                }
+                // Same for CHR: `banks - 1` masking in `mmc1_chr_index`
+                // only selects banks correctly for power-of-two counts.
+                // 0 pages is CHR-RAM, not a size error.
+                if chr_pages != 0 && (!chr_pages.is_power_of_two() || chr_pages > 32) {
+                    return Err(CartridgeError(format!(
+                        "MMC1 CHR size {chr_pages} pages is not emulated (max 32 pages / 64 KB, power of two)"
                     )));
                 }
             }
@@ -427,6 +440,24 @@ mod tests {
         }
         for prg_pages in [2, 4, 8, 16] {
             assert!(Cartridge::from_ines(&rom(0x10, prg_pages, 0)).is_ok());
+        }
+        // CHR sizes: 0 (CHR-RAM) or power-of-two up to 64 KB (32 pages).
+        for chr_pages in [0, 1, 2, 4, 8, 16, 32] {
+            assert!(Cartridge::from_ines(&rom(0x10, 2, chr_pages)).is_ok());
+        }
+        for chr_pages in [3, 5, 6, 7, 9, 12, 15, 33, 48] {
+            assert!(Cartridge::from_ines(&rom(0x10, 2, chr_pages)).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_nes_2_0_headers() {
+        // flags7 bits 2-3 = 0b10 marks NES 2.0, whose size fields live in
+        // bytes 9-10, so the iNES sizes in bytes 4-5 must not be trusted.
+        for flags6 in [0, 0x10] {
+            let mut data = rom(flags6, 2, 2);
+            data[7] = 0x08;
+            assert!(Cartridge::from_ines(&data).is_err());
         }
     }
 

@@ -117,6 +117,22 @@ fn mmc1_rom() -> Vec<u8> {
 }
 
 #[test]
+fn cpu_reset_does_not_reset_mmc1_banks() {
+    let mut nes = Nes::from_rom(&mmc1_rom()).expect("test ROM is valid");
+    // Switch the $8000 window to bank 3 (mode 3, the power-on state).
+    for i in 0..5 {
+        nes.bus.write(0xE000, (3 >> i) & 1);
+    }
+    assert_eq!(nes.bus.read(0x8000), 3);
+    // A CPU reset is not a mapper reset: the vector still comes from the
+    // fixed last bank, but the switched bank survives.
+    nes.reset();
+    assert_eq!(nes.cpu.pc, PROGRAM_ADDR);
+    assert_eq!(nes.bus.read(0x8000), 3);
+    assert_eq!(nes.bus.read(0xC000), 7);
+}
+
+#[test]
 fn mmc1_program_sees_the_banks_it_selects() {
     let mut nes = Nes::from_rom(&mmc1_rom()).expect("test ROM is valid");
     let prog = mmc1_program();
