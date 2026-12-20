@@ -7,8 +7,8 @@ CLI that renders frames and prints deterministic hashes, and a WebAssembly
 frontend that runs the same core in the browser.
 
 Built to a strict compatibility target — official 6502 opcodes, iNES mappers 0/1
-(NROM, MMC1), NTSC timing — with every behavior covered by test ROMs and golden frame
-hashes.
+(NROM, MMC1) and 5 (MMC5, Phase 1), NTSC timing — with every behavior covered by test
+ROMs and golden frame hashes.
 
 ## Status
 
@@ -18,7 +18,7 @@ hashes.
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
 | Audio | APU pulse, triangle, noise, DMC + frame sequencer with an audio-rate sample queue; browser playback via WASM |
-| Cartridge | iNES mapper 0 (NROM) and 1 (MMC1) |
+| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no ExRAM rendering or MMC5 audio) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
@@ -82,9 +82,9 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 ## Limitations
 
-- Mapper 0 (NROM) and 1 (MMC1) cartridges only; other mappers are rejected at load.
+- Mapper 0 (NROM), 1 (MMC1), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
 - Undocumented opcodes are out of scope (strict stepping rejects them).
 - DMC DMA stalls and read conflicts are not modelled (no CPU stall on sample-byte fetches).
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
 
-Roadmap and design notes: [PLAN.md](PLAN.md).
+Roadmap and design notes: [PLAN.md](docs/PLAN.md).

@@ -78,6 +78,10 @@ impl Bus {
     }
 
     fn read_inner(&mut self, addr: u16) -> u8 {
+        // MMC5 scanline counter resets on vector fetches.
+        if addr == 0xFFFA || addr == 0xFFFB {
+            self.cartridge.mmc5_reset_scanline();
+        }
         match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {
@@ -87,8 +91,8 @@ impl Bus {
             0x4015 => self.apu.read_status(),
             0x4016 => self.input.read_player(0),
             0x4017 => self.input.read_player(1),
-            0x6000..=0x7FFF => self.cartridge.prg_ram_read(addr),
-            0x8000..=0xFFFF => self.cartridge.prg_read(addr),
+            0x5000..=0x5FFF => self.cartridge.mmc5_read(addr),
+            0x6000..=0xFFFF => self.cartridge.cpu_read(addr),
             _ => 0,
         }
     }
@@ -102,14 +106,18 @@ impl Bus {
         match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
             0x2000..=0x3FFF => {
+                // Only the fully-decoded addresses are monitored by MMC5.
+                if addr == 0x2000 || addr == 0x2001 {
+                    self.cartridge.mmc5_ppu_write(addr, value);
+                }
                 let reg = (addr & 7) as u8;
                 self.ppu.write_reg(reg, value, &mut self.cartridge);
             }
             0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write_reg(addr, value),
             0x4014 => self.start_dma(value),
             0x4016 => self.input.write_strobe(value & 1 != 0),
-            0x6000..=0x7FFF => self.cartridge.prg_ram_write(addr, value),
-            0x8000..=0xFFFF => self.cartridge.prg_write(addr, value),
+            0x5000..=0x5FFF => self.cartridge.mmc5_write(addr, value),
+            0x6000..=0xFFFF => self.cartridge.cpu_write(addr, value),
             _ => {}
         }
     }
@@ -155,10 +163,24 @@ impl Bus {
             self.cpu_cycle_parity = !self.cpu_cycle_parity;
         }
         // Sample once per CPU clock, including clocks inside OAM DMA.
+        // One dot at a time so MMC5 scanline detection can fire at dot 4.
         for _ in 0..cpu_cycles {
-            self.ppu.advance(3, &self.cartridge);
-            if self.ppu.take_nmi() {
-                self.nmi_sampled = true;
+            for _ in 0..3 {
+                self.ppu.advance(1, &self.cartridge);
+                if self.ppu.take_nmi() {
+                    self.nmi_sampled = true;
+                }
+                // shortcut: MMC5 scanline detection at dot 4 while rendering,
+                // instead of hardware's PPU nametable-read detection;
+                // upgrade if rendering toggled mid-frame drifts.
+                if self.ppu.dot() == 4 && (self.ppu.scanline() < 241 || self.ppu.scanline() == 261)
+                {
+                    if self.ppu.is_rendering() {
+                        self.cartridge.mmc5_scanline();
+                    } else {
+                        self.cartridge.mmc5_clear_frame();
+                    }
+                }
             }
         }
         self.apu.clock(cpu_cycles);

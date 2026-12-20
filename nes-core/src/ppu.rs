@@ -256,6 +256,21 @@ impl Ppu {
     }
 
     #[must_use]
+    pub const fn dot(&self) -> u16 {
+        self.dot
+    }
+
+    #[must_use]
+    pub const fn scanline(&self) -> u16 {
+        self.scanline
+    }
+
+    #[must_use]
+    pub const fn is_rendering(&self) -> bool {
+        self.mask & 0x18 != 0
+    }
+
+    #[must_use]
     pub fn framebuffer(&self) -> &[u8] {
         &self.framebuffer
     }
@@ -309,11 +324,16 @@ impl Ppu {
         physical << 10 | within
     }
 
-    fn read_memory(&self, addr: u16, cart: &Cartridge) -> u8 {
+    /// `sprite` distinguishes sprite pattern fetches from background and
+    /// PPUDATA fetches (MMC5 uses separate CHR banks for sprites in 8x16
+    /// mode). Phase 1 PPUDATA fetches use the background set.
+    fn read_memory(&self, addr: u16, cart: &Cartridge, sprite: bool) -> u8 {
         let addr = addr & 0x3FFF;
         match addr {
-            0x0000..=0x1FFF => cart.chr_read(addr),
-            0x2000..=0x3EFF => self.nametables[Self::nametable_index(addr, cart.mirroring())],
+            0x0000..=0x1FFF => cart.chr_read(addr, sprite),
+            0x2000..=0x3EFF => cart
+                .nametable(addr, &self.nametables)
+                .unwrap_or_else(|| self.nametables[Self::nametable_index(addr, cart.mirroring())]),
             0x3F00..=0x3FFF => self.palette_read(addr),
             _ => 0,
         }
@@ -324,8 +344,10 @@ impl Ppu {
         match addr {
             0x0000..=0x1FFF => cart.chr_write(addr, value),
             0x2000..=0x3EFF => {
-                let index = Self::nametable_index(addr, cart.mirroring());
-                self.nametables[index] = value;
+                if !cart.write_nametable(addr, value, &mut self.nametables) {
+                    let index = Self::nametable_index(addr, cart.mirroring());
+                    self.nametables[index] = value;
+                }
             }
             0x3F00..=0x3FFF => self.palette[Self::palette_index(addr)] = value & 0x3F,
             _ => {}
@@ -365,10 +387,10 @@ impl Ppu {
                 let result;
                 if addr >= 0x3F00 {
                     result = self.palette_read(addr);
-                    self.data_buffer = self.read_memory(addr - 0x1000, cart);
+                    self.data_buffer = self.read_memory(addr - 0x1000, cart, false);
                 } else {
                     result = self.data_buffer;
-                    self.data_buffer = self.read_memory(addr, cart);
+                    self.data_buffer = self.read_memory(addr, cart, false);
                 }
                 self.increment_addr();
                 result
@@ -525,20 +547,20 @@ impl Ppu {
         let nt_addr = 0x2000
             | (table << 10)
             | u16::try_from(coarse_y * 32 + coarse_x).expect("nametable address fits in u16");
-        let tile = self.read_memory(nt_addr, cart);
+        let tile = self.read_memory(nt_addr, cart, false);
         let attr_addr = 0x2000
             | (table << 10)
             | 0x03C0
             | u16::try_from((coarse_y / 4) * 8 + coarse_x / 4)
                 .expect("attribute address fits in u16");
-        let attr = self.read_memory(attr_addr, cart);
+        let attr = self.read_memory(attr_addr, cart, false);
         let shift = ((coarse_y & 2) << 1) | (coarse_x & 2);
         let palette_high = (attr >> shift) & 3;
         let pattern_base = if self.control & 0x10 != 0 { 0x1000 } else { 0 };
         let pattern_addr = pattern_base
             | (u16::from(tile) * 16 + u16::try_from(fine_y).expect("fine Y fits in u16"));
-        let low = self.read_memory(pattern_addr, cart);
-        let high_pat = self.read_memory(pattern_addr + 8, cart);
+        let low = self.read_memory(pattern_addr, cart, false);
+        let high_pat = self.read_memory(pattern_addr + 8, cart, false);
         let attr_low_bit = if palette_high & 1 != 0 { 0xFFu16 } else { 0 };
         let attr_high_bit = if palette_high & 2 != 0 { 0xFFu16 } else { 0 };
         if high {
@@ -592,8 +614,8 @@ impl Ppu {
             };
             let pattern_addr = pattern_base
                 | (tile_index * 16 + u16::try_from(row & 7).expect("sprite row fits in u16"));
-            let mut low = self.read_memory(pattern_addr, cart);
-            let mut high = self.read_memory(pattern_addr + 8, cart);
+            let mut low = self.read_memory(pattern_addr, cart, true);
+            let mut high = self.read_memory(pattern_addr + 8, cart, true);
             if attr & 0x40 != 0 {
                 low = Self::reverse_bits(low);
                 high = Self::reverse_bits(high);
@@ -1276,8 +1298,8 @@ mod tests {
             for offset in 0..=0x0EFFu16 {
                 let value = (offset % 0xF1) as u8;
                 ppu.write_memory(0x3000 + offset, value, &mut cart);
-                assert_eq!(ppu.read_memory(0x2000 + offset, &cart), value);
-                assert_eq!(ppu.read_memory(0x3000 + offset, &cart), value);
+                assert_eq!(ppu.read_memory(0x2000 + offset, &cart, false), value);
+                assert_eq!(ppu.read_memory(0x3000 + offset, &cart, false), value);
             }
         }
     }
