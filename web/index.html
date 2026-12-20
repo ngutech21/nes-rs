@@ -65,20 +65,25 @@
   .cart .status { font-size: 8px; color: #9a9a9a; letter-spacing: 1px; max-width: 320px; margin: 0; text-align: center; line-height: 1.6; min-height: 13px; overflow-wrap: anywhere; }
   .cart .status.error { color: #ff6b6b; }
 
-  /* console chassis */
+  /* console chassis: wide CRT shell in matte, warm, speckled plastic */
   .console {
-    width: min(860px, 96vw);
-    background: linear-gradient(#d8d8d8, #ababab 70%, #989898);
-    border-radius: 14px;
-    padding: 18px 24px 22px;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, .6), inset 0 2px 0 #efefef;
+    width: min(1024px, 96vw);
+    background-image:
+      radial-gradient(rgba(0, 0, 0, .06) 1px, transparent 1px),
+      linear-gradient(#d6cfc0, #b8b0a0 55%, #9e968a);
+    background-size: 5px 5px, auto;
+    border-radius: 18px;
+    padding: 18px 28px 30px;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -3px 6px rgba(0, 0, 0, .12), inset 0 0 0 1px rgba(0, 0, 0, .18);
     color: var(--charcoal);
   }
   .deck { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-  .stripes { display: flex; flex-direction: column; gap: 5px; flex: 1; }
-  .stripes span {
-    height: 10px; border-radius: 2px;
-    background: repeating-linear-gradient(90deg, #1c1c1c 0 4px, #3a3a3a 4px 8px);
+  .speaker {
+    flex: 1; height: 34px; border-radius: 4px;
+    background:
+      radial-gradient(circle at 3px 3px, #2a2a2a 2.2px, #555 2.6px, transparent 3.2px) 0 0 / 10px 10px,
+      linear-gradient(#a89f92, #8f877a);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .45), inset 0 -1px 0 rgba(255, 255, 255, .35);
   }
   .pill {
     font-family: var(--pixel); font-size: 8px; letter-spacing: 1px;
@@ -94,11 +99,20 @@
   .led-box small { font-size: 7px; color: #555; letter-spacing: 1px; }
 
   .bezel {
+    position: relative;
     background: #101010;
     border-radius: 16px;
-    padding: 22px;
+    padding: 18px 26px 34px;
     box-shadow: inset 0 4px 14px #000, 0 1px 0 #e6e6e6;
   }
+  .screw {
+    position: absolute; width: 11px; height: 11px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #b9b9b9, #6e6e6e 60%, #3c3c3c);
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, .5), inset 0 -1px 2px rgba(0, 0, 0, .6), 0 1px 2px rgba(0, 0, 0, .6);
+  }
+  .screw::after { content: ''; position: absolute; left: 1px; right: 1px; top: 50%; height: 1.5px; margin-top: -1px; background: #222; transform: rotate(38deg); }
+  .screw.tl { top: 8px; left: 10px; } .screw.tr { top: 8px; right: 10px; }
+  .screw.bl { bottom: 10px; left: 10px; } .screw.br { bottom: 10px; right: 10px; }
   /* 768px = 256 x 3, so the scanline/grille period (3px) aligns with a source
      pixel at full size; smaller viewports scale fluidly below 3x. */
   .screen { position: relative; max-width: 768px; margin: 0 auto; }
@@ -128,8 +142,26 @@
   @keyframes crt-noise { 0% { background-position: 0 0; } 33% { background-position: -40px 30px; } 66% { background-position: 25px -35px; } 100% { background-position: 0 0; } }
   @media (prefers-reduced-motion: reduce) { .scanlines, .noise { animation: none; } }
 
-  .ports { display: flex; gap: 28px; justify-content: center; margin-top: 18px; }
-  .port { width: 92px; height: 22px; background: #141414; border-radius: 4px; box-shadow: inset 0 3px 5px #000; }
+  .tuner {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    margin-top: 18px; padding-top: 14px;
+    border-top: 1px solid rgba(0, 0, 0, .25);
+  }
+  .badge { display: flex; flex-direction: column; gap: 5px; }
+  .badge strong { font-size: 13px; letter-spacing: 3px; color: #33302a; }
+  .badge small { font-size: 7px; letter-spacing: 2px; color: #6b655a; }
+  .knobs { display: flex; align-items: flex-start; gap: 22px; }
+  .knob-col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .knob {
+    position: relative; width: 38px; height: 38px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #6a6a6a, #2b2b2b 65%, #171717);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .5), inset 0 1px 1px rgba(255, 255, 255, .35), inset 0 -3px 5px rgba(0, 0, 0, .55);
+  }
+  .knob::after { content: ''; position: absolute; left: 50%; top: 3px; width: 2px; height: 11px; margin-left: -1px; background: #e8e8e8; }
+  .knob.ch::after { transform: rotate(-40deg); }
+  .knob.vol::after { transform: rotate(35deg); }
+  .knob-col small, .ant { font-size: 7px; letter-spacing: 1px; color: #5d574c; }
+  .ant { align-self: center; padding-bottom: 16px; }
 
   /* controller pad */
   .pad-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -182,12 +214,14 @@
 
 <main class="console">
   <div class="deck">
-    <div class="stripes" aria-hidden="true"><span></span><span></span></div>
+    <div class="speaker" aria-hidden="true"></div>
     <button id="power" class="pill" type="button">POWER</button>
     <button id="reset" class="pill" type="button">RESET</button>
     <div class="led-box"><span id="led" class="led"></span><small>POWER</small></div>
   </div>
   <div class="bezel">
+    <span class="screw tl" aria-hidden="true"></span><span class="screw tr" aria-hidden="true"></span>
+    <span class="screw bl" aria-hidden="true"></span><span class="screw br" aria-hidden="true"></span>
     <div class="screen">
       <canvas id="screen" width="256" height="240"></canvas>
       <div class="scanlines" aria-hidden="true"></div>
@@ -197,7 +231,14 @@
       <div class="noise" aria-hidden="true"></div>
     </div>
   </div>
-  <div class="ports" aria-hidden="true"><div class="port"></div><div class="port"></div></div>
+  <div class="tuner" aria-hidden="true">
+    <div class="badge"><strong>NES-RS</strong><small>COLOR TV &middot; MODEL NES-001</small></div>
+    <div class="knobs">
+      <div class="knob-col"><span class="knob ch"></span><small>CH</small></div>
+      <div class="knob-col"><span class="knob vol"></span><small>VOL</small></div>
+      <span class="ant">ANT</span>
+    </div>
+  </div>
 </main>
 
 <section class="pad-wrap">
