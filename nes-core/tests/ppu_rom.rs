@@ -110,7 +110,7 @@ const GOLDEN_FRAME_COUNT: usize = 4;
 // The fixture scene is static after warm-up, so later frames repeat.
 const GOLDEN_HASHES: [u64; GOLDEN_FRAME_COUNT] = [
     15_937_742_296_687_664_981,
-    14_506_667_332_583_022_005,
+    15_800_366_729_906_214_821,
     15_800_366_729_906_214_821,
     15_800_366_729_906_214_821,
 ];

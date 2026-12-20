@@ -610,6 +610,7 @@ impl Ppu {
             }
             if (280..=304).contains(&self.dot) && rendering {
                 self.copy_vertical();
+                self.render_v = self.v;
             }
         }
         if skip_frame_dot {
@@ -857,6 +858,21 @@ mod tests {
         ppu.dot = 280;
         ppu.advance(1, &cart);
         assert_eq!(ppu.v & 0x7be0, ppu.t & 0x7be0);
+    }
+
+    #[test]
+    fn pre_render_vertical_copy_refreshes_render_v() {
+        let mut ppu = Ppu::new();
+        let cart = Cartridge::empty();
+        ppu.mask = 0x18;
+        ppu.scanline = 261;
+        ppu.dot = 280;
+        ppu.v = 0x1234;
+        ppu.t = 0x4321;
+        ppu.render_v = 0x5555;
+        ppu.advance(1, &cart);
+        assert_eq!(ppu.render_v, ppu.v);
+        assert_eq!(ppu.render_v & 0x7be0, ppu.t & 0x7be0);
     }
 
     #[test]

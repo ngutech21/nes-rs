@@ -38,7 +38,7 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### H4. Envelope is spuriously restarted by `$4000`/`$400C` writes — Confirmed, fixed 2026-12-20 (spurious `env.start` assignments removed)
 `nes-core/src/apu.rs:390` and `:426` set `env.start = true` in the `$4000`/`$400C` handlers. Only `$4003`/`$4007`/`$400F` may do that (correctly done at `:405`, `:435`). Duty/volume tweaks therefore reset decay to 15 on the next quarter-frame. The unit test at `apu.rs:678-692` encodes the wrong assumption. **Fix:** delete both assignments; trigger via `$4003` in tests.
 
-### H5. PPU line 0 renders with the previous frame's vertical scroll — Confirmed
+### H5. PPU line 0 renders with the previous frame's vertical scroll — Confirmed, fixed 2026-12-20 (`render_v = v` after pre-render `copy_vertical()`, regression test added)
 `render_v` is captured only at dot 257 (`ppu.rs:590-593`), but the pre-render vertical copy (`ppu.rs:611-613`) never refreshes it, and `render_scanline` renders from `render_v`. Visible lines ≥1 are fine (dot 257 follows `increment_y`); line 0 uses the last visible line's `render_v`, before the vertical copy. **Fix:** set `self.render_v = self.v` after `copy_vertical()`.
 
 ### H6. Sprite-overflow flag fires one scanline early — Confirmed
