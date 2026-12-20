@@ -51,6 +51,9 @@ pub struct Cpu {
     pub cycles: u64,
     nmi_pending: bool,
     irq_pending: bool,
+    // Set when CLI/PLP/RTI clears I: hardware polls with the old I, so the
+    // next instruction runs before a pending IRQ is taken.
+    irq_poll_delay: bool,
 }
 
 impl Cpu {
@@ -66,6 +69,7 @@ impl Cpu {
             cycles: 0,
             nmi_pending: false,
             irq_pending: false,
+            irq_poll_delay: false,
         }
     }
 
@@ -75,6 +79,7 @@ impl Cpu {
         self.pc = Self::read16(bus, 0xFFFC);
         self.nmi_pending = false;
         self.irq_pending = false;
+        self.irq_poll_delay = false;
         self.cycles = u64::from(RESET_CYCLES);
     }
 
@@ -238,7 +243,7 @@ impl Cpu {
 
     fn interrupt(&mut self, bus: &mut Bus, vector: u16, break_flag: bool) -> u32 {
         self.push16(bus, self.pc);
-        let status = (self.status | UNUSED) | if break_flag { BREAK } else { 0 };
+        let status = ((self.status & !BREAK) | UNUSED) | if break_flag { BREAK } else { 0 };
         self.push(bus, status);
         self.set_flag(INTERRUPT, true);
         self.pc = Self::read16(bus, vector);
@@ -288,12 +293,15 @@ impl Cpu {
             self.cycles = self.cycles.wrapping_add(u64::from(cycles));
             return Ok(cycles);
         }
-        if self.irq_pending && !self.flag(INTERRUPT) {
+        if self.irq_pending && !self.flag(INTERRUPT) && !self.irq_poll_delay {
             self.irq_pending = false;
             let cycles = self.interrupt(bus, 0xFFFE, false);
             self.cycles = self.cycles.wrapping_add(u64::from(cycles));
             return Ok(cycles);
         }
+        // Consumed by the one instruction fetched below; arms that clear I
+        // set it again for the following step.
+        self.irq_poll_delay = false;
 
         let opcode_pc = self.pc;
         let opcode = self.fetch(bus);
@@ -1013,8 +1021,10 @@ impl Cpu {
                 6
             }
             0x40 => {
+                let was_interrupted = self.flag(INTERRUPT);
                 self.status = (self.pop(bus) | UNUSED) & !BREAK;
                 self.pc = self.pop16(bus);
+                self.irq_poll_delay = was_interrupted && !self.flag(INTERRUPT);
                 6
             }
             0x00 => {
@@ -1036,7 +1046,9 @@ impl Cpu {
                 4
             }
             0x28 => {
+                let was_interrupted = self.flag(INTERRUPT);
                 self.status = (self.pop(bus) | UNUSED) & !BREAK;
+                self.irq_poll_delay = was_interrupted && !self.flag(INTERRUPT);
                 4
             }
             0xAA => {
@@ -1077,6 +1089,7 @@ impl Cpu {
                 2
             }
             0x58 => {
+                self.irq_poll_delay = self.flag(INTERRUPT);
                 self.set_flag(INTERRUPT, false);
                 2
             }
@@ -1272,6 +1285,66 @@ mod tests {
         bus.write(0x0200, 0x12);
         assert_eq!(cpu.step(&mut bus), Ok(5));
         assert_eq!(cpu.pc, 0x1234);
+    }
+
+    #[test]
+    fn interrupt_clears_break_bit_in_pushed_status() {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.status = BREAK | UNUSED;
+        cpu.request_nmi();
+        assert_eq!(cpu.step(&mut bus), Ok(7));
+        assert_eq!(bus.ram[0x01FB] & BREAK, 0);
+    }
+
+    #[test]
+    fn clearing_interrupt_delays_irq_by_one_instruction() {
+        // CLI: the NOP after it runs before the pending IRQ is taken.
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.status = INTERRUPT | UNUSED;
+        bus.write(0x0200, 0x58); // CLI
+        bus.write(0x0201, 0xEA); // NOP
+        cpu.request_irq();
+        assert_eq!(cpu.step(&mut bus), Ok(2));
+        assert!(!cpu.flag(INTERRUPT));
+        assert_eq!(cpu.step(&mut bus), Ok(2)); // NOP, not the IRQ
+        assert_eq!(cpu.pc, 0x0202);
+        assert_eq!(cpu.step(&mut bus), Ok(7));
+        assert_eq!(cpu.pc, 0);
+
+        // PLP pulling a status with I clear delays likewise.
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.status = INTERRUPT | UNUSED;
+        cpu.sp = 0xFD;
+        bus.write(0x01FE, UNUSED); // popped status: I clear
+        bus.write(0x0200, 0x28); // PLP
+        bus.write(0x0201, 0xEA); // NOP
+        cpu.request_irq();
+        assert_eq!(cpu.step(&mut bus), Ok(4));
+        assert_eq!(cpu.step(&mut bus), Ok(2)); // NOP
+        assert_eq!(cpu.step(&mut bus), Ok(7));
+
+        // RTI restoring a status with I clear delays likewise.
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.status = INTERRUPT | UNUSED;
+        cpu.sp = 0xFB;
+        bus.write(0x01FC, UNUSED); // status
+        bus.write(0x01FD, 0x00); // pc low
+        bus.write(0x01FE, 0x03); // pc high -> 0x0300
+        bus.write(0x0300, 0xEA); // NOP
+        bus.write(0x0200, 0x40); // RTI
+        cpu.request_irq();
+        assert_eq!(cpu.step(&mut bus), Ok(6));
+        assert_eq!(cpu.pc, 0x0300);
+        assert_eq!(cpu.step(&mut bus), Ok(2)); // NOP
+        assert_eq!(cpu.step(&mut bus), Ok(7));
     }
 
     #[test]
