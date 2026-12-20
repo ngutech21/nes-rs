@@ -17,7 +17,7 @@ hashes.
 | CPU | Official 6502 instructions, interrupts, cycle counts — validated against 16 Blargg v5 single-instruction test ROMs |
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
-| Audio | APU pulse, triangle, noise + frame sequencer with an audio-rate sample queue; browser playback via WASM (DMC deferred) |
+| Audio | APU pulse, triangle, noise, DMC + frame sequencer with an audio-rate sample queue; browser playback via WASM |
 | Cartridge | iNES mapper 0 (NROM) and 1 (MMC1) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
@@ -84,7 +84,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 - Mapper 0 (NROM) and 1 (MMC1) cartridges only; other mappers are rejected at load.
 - Undocumented opcodes are out of scope (strict stepping rejects them).
-- No DMC channel yet.
+- DMC DMA stalls and read conflicts are not modelled (no CPU stall on sample-byte fetches).
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
 
 Roadmap and design notes: [PLAN.md](PLAN.md).

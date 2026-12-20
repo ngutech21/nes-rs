@@ -50,8 +50,8 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### H8. One failed `render()` kills the web rAF loop forever — Confirmed, fixed 2026-12-20 (loop body in `try/catch`, `requestAnimationFrame` in `finally`, samples drained and error shown in hint on failure)
 `web/main.js:69-84`: `requestAnimationFrame(loop)` is only reached after the `while` loop. If `emulator.render()` throws (unsupported opcode via `run_frame()`, canvas failure), the exception escapes and no frame is ever scheduled — silent freeze, no error surfaced. **Fix:** `try/catch` with `requestAnimationFrame` in `finally`, surface the error in the hint/LED, drain `audio_samples()` on partial failure.
 
-### H9. DMC channel completely absent — Confirmed, documented limitation
-`nes-core/src/apu.rs:450, 467-468`; `nes.rs:69-72` (DMA handling is OAM-only). `$4010-$4013` writes dropped, `$4015` bit 3 inert, `$4015` read bits 3/7 always 0, no DMC DMA/playback/sample-end IRQ. DPCM games are silent and DMC-IRQ timers break. This is acknowledged in PLAN/README — listed here because it is the largest functional gap, not a hidden bug.
+### H9. DMC channel completely absent — Confirmed, fixed 2026-12-20 (audio-correct tier: playback, status, sample-end IRQ; DMA stall/read-conflict modelling deferred, see `bus.rs` shortcut)
+`nes-core/src/apu.rs`: `$4010-$4013` now configure rate/loop/IRQ, direct counter load, sample address/length; `$4015` bit 4 starts/stops playback and read bits 4/7 report playing/IRQ; `irq_asserted` ORs the DMC IRQ. Sample bytes are fetched by `Bus::clock` via `dmc_take_fetch`/`dmc_feed`.
 
 ---
 

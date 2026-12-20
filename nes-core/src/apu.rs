@@ -1,7 +1,7 @@
-// 2A03 APU: two pulse channels, triangle, noise, and the frame sequencer.
-// The DMC is deliberately left to an audio adapter; adapters read per-channel
-// output levels via `channel_levels`, or drain the audio-rate level queue the
-// clock records via `take_samples`. Mixing and playback stay in the adapter.
+// 2A03 APU: two pulse channels, triangle, noise, DMC, and the frame sequencer.
+// Adapters read per-channel output levels via `channel_levels`, or drain the
+// audio-rate level queue the clock records via `take_samples`. Mixing and
+// playback stay in the adapter.
 //
 // Hardware reference: nesdev.org/wiki/APU (NTSC timing).
 
@@ -14,6 +14,11 @@ const LENGTH_TABLE: [u8; 32] = [
 /// NTSC noise periods in CPU cycles between LFSR shifts, indexed by $400E bits 3-0.
 const NOISE_PERIODS: [u16; 16] = [
     4, 8, 16, 32, 64, 96, 128, 160, 202, 254, 380, 508, 762, 1016, 2034, 4068,
+];
+
+/// NTSC DMC timer periods in CPU cycles, indexed by $4010 bits 3-0.
+const DMC_PERIODS: [u16; 16] = [
+    428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54,
 ];
 
 /// Pulse sequencer output for each duty cycle ($4000/$4004 bits 7-6), 8 steps.
@@ -334,10 +339,99 @@ impl Noise {
 #[derive(Clone)]
 // The bool fields mirror individual hardware register bits.
 #[allow(clippy::struct_excessive_bools)]
+struct Dmc {
+    irq_enabled: bool,
+    loop_flag: bool,
+    rate: u8,
+    timer: u16,
+    shift: u8,
+    bits_remaining: u8,
+    buffer: Option<u8>,
+    output: u8,
+    addr: u16,
+    addr_reload: u16,
+    bytes_remaining: u16,
+    length_reload: u16,
+    fetch_pending: bool,
+    irq_pending: bool,
+}
+
+impl Dmc {
+    const fn new() -> Self {
+        Self {
+            irq_enabled: false,
+            loop_flag: false,
+            rate: 0,
+            timer: 0,
+            shift: 0,
+            bits_remaining: 0,
+            buffer: None,
+            output: 0,
+            addr: 0,
+            addr_reload: 0,
+            bytes_remaining: 0,
+            length_reload: 0,
+            fetch_pending: false,
+            irq_pending: false,
+        }
+    }
+
+    fn period(&self) -> u16 {
+        DMC_PERIODS[usize::from(self.rate)]
+    }
+
+    /// Clocked every CPU cycle. Consumes one delta bit per period and keeps
+    /// the sample buffer filled ahead of the shift register.
+    fn tick(&mut self) {
+        self.timer = self.timer.saturating_sub(1);
+        if self.timer == 0 {
+            self.timer = self.period();
+            self.shift_bit();
+        }
+        if self.buffer.is_none() && self.bytes_remaining > 0 && !self.fetch_pending {
+            self.fetch_pending = true;
+        }
+    }
+
+    const fn shift_bit(&mut self) {
+        if self.bits_remaining == 0 {
+            match self.buffer.take() {
+                Some(byte) => {
+                    self.shift = byte;
+                    self.bits_remaining = 8;
+                }
+                None => return,
+            }
+        }
+        let bit = self.shift & 1;
+        self.shift >>= 1;
+        self.bits_remaining -= 1;
+        if bit == 1 {
+            if self.output < 126 {
+                self.output += 2;
+            }
+        } else if self.output > 1 {
+            self.output -= 2;
+        }
+    }
+
+    const fn level(&self) -> u8 {
+        self.output
+    }
+
+    const fn playing(&self) -> bool {
+        self.bytes_remaining != 0
+    }
+}
+
+#[derive(Clone)]
+// The bool fields mirror individual hardware register bits.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Apu {
     pulse: [Pulse; 2],
     triangle: Triangle,
     noise: Noise,
+    dmc: Dmc,
     // APU cycles since the last $4017 write, and the next step to fire.
     seq_cycle: u32,
     seq_step: u8,
@@ -349,7 +443,7 @@ pub struct Apu {
     frame_irq: bool,
     // CPU cycles toward the next audio-rate sample, and the recorded queue.
     sample_phase: u32,
-    samples: Vec<[u8; 4]>,
+    samples: Vec<[u8; 5]>,
 }
 
 impl Apu {
@@ -359,6 +453,7 @@ impl Apu {
             pulse: [Pulse::new(false), Pulse::new(true)],
             triangle: Triangle::new(),
             noise: Noise::new(),
+            dmc: Dmc::new(),
             seq_cycle: 0,
             seq_step: 0,
             half_cycle: false,
@@ -429,6 +524,17 @@ impl Apu {
                 self.noise.length = LENGTH_TABLE[usize::from(value >> 3)];
                 self.noise.env.start = true;
             }
+            0x4010 => {
+                self.dmc.irq_enabled = value & 0x80 != 0;
+                if !self.dmc.irq_enabled {
+                    self.dmc.irq_pending = false;
+                }
+                self.dmc.loop_flag = value & 0x40 != 0;
+                self.dmc.rate = value & 0x0F;
+            }
+            0x4011 => self.dmc.output = value & 0x7F,
+            0x4012 => self.dmc.addr_reload = 0xC000 | (u16::from(value) << 6),
+            0x4013 => self.dmc.length_reload = u16::from(value) * 16 + 1,
             0x4015 => {
                 // Writing zero forces the channel's length counter to zero.
                 for (bit, pulse) in self.pulse.iter_mut().enumerate() {
@@ -442,7 +548,14 @@ impl Apu {
                 if value & 0x08 == 0 {
                     self.noise.length = 0;
                 }
-                // The DMC bit is ignored until the DMC is implemented.
+                if value & 0x10 == 0 {
+                    self.dmc.bytes_remaining = 0;
+                } else if self.dmc.bytes_remaining == 0 {
+                    self.dmc.addr = self.dmc.addr_reload;
+                    self.dmc.bytes_remaining = self.dmc.length_reload;
+                }
+                // Any $4015 write clears the DMC sample-end IRQ flag.
+                self.dmc.irq_pending = false;
             }
             0x4017 => {
                 self.irq_inhibit = value & 0x40 != 0;
@@ -458,7 +571,7 @@ impl Apu {
                     self.half_frame();
                 }
             }
-            // $4009/$400D are unused and $4010-$4013 belong to the deferred DMC.
+            // $4009 and $400D are unused.
             _ => {}
         }
     }
@@ -476,22 +589,31 @@ impl Apu {
         if self.noise.length > 0 {
             status |= 0x08;
         }
+        if self.dmc.playing() {
+            status |= 0x10;
+        }
         if self.frame_irq {
             status |= 0x40;
         }
+        if self.dmc.irq_pending {
+            status |= 0x80;
+        }
+        // Reading clears the frame IRQ only; the DMC IRQ clears on write.
         self.frame_irq = false;
         status
     }
 
-    /// Per-channel output levels (pulse 1, pulse 2, triangle, noise), each 0..=15.
-    /// Mixing and playback are up to the audio adapter.
+    /// Per-channel output levels (pulse 1, pulse 2, triangle, noise, DMC):
+    /// the first four are 0..=15, the DMC is 0..=127. Mixing and playback
+    /// are up to the audio adapter.
     #[must_use]
-    pub const fn channel_levels(&self) -> [u8; 4] {
+    pub const fn channel_levels(&self) -> [u8; 5] {
         [
             self.pulse[0].level(),
             self.pulse[1].level(),
             self.triangle.level(),
             self.noise.level(),
+            self.dmc.level(),
         ]
     }
 
@@ -506,6 +628,7 @@ impl Apu {
                 }
             }
             self.triangle.tick();
+            self.dmc.tick();
             self.half_cycle = !self.half_cycle;
             if self.half_cycle {
                 continue;
@@ -519,13 +642,48 @@ impl Apu {
     }
 
     /// Drains the audio-rate channel-level queue recorded by [`Self::clock`].
-    pub fn take_samples(&mut self) -> Vec<[u8; 4]> {
+    pub fn take_samples(&mut self) -> Vec<[u8; 5]> {
         std::mem::take(&mut self.samples)
     }
 
     #[must_use]
     pub const fn irq_asserted(&self) -> bool {
-        self.frame_irq
+        self.frame_irq || self.dmc.irq_pending
+    }
+
+    /// Takes a pending DMC sample-byte fetch, returning the address to read.
+    /// `None` when no fetch is pending or playback was stopped meanwhile.
+    pub(crate) const fn dmc_take_fetch(&mut self) -> Option<u16> {
+        if !self.dmc.fetch_pending {
+            return None;
+        }
+        self.dmc.fetch_pending = false;
+        if self.dmc.bytes_remaining > 0 {
+            Some(self.dmc.addr)
+        } else {
+            None
+        }
+    }
+
+    /// Feeds a byte fetched by the bus into the DMC sample buffer.
+    pub(crate) const fn dmc_feed(&mut self, byte: u8) {
+        self.dmc.buffer = Some(byte);
+        self.dmc.addr = if self.dmc.addr == 0xFFFF {
+            0x8000
+        } else {
+            self.dmc.addr + 1
+        };
+        if self.dmc.bytes_remaining > 0 {
+            self.dmc.bytes_remaining -= 1;
+        }
+        if self.dmc.bytes_remaining == 0 {
+            if self.dmc.loop_flag {
+                self.dmc.addr = self.dmc.addr_reload;
+                self.dmc.bytes_remaining = self.dmc.length_reload;
+            } else if self.dmc.irq_enabled {
+                self.dmc.irq_pending = true;
+            }
+        }
     }
 
     fn seq_tick(&mut self) {
@@ -648,7 +806,7 @@ mod tests {
         assert_eq!(apu.read_status() & 0x0F, 0);
         // Pulses (period 0) and noise go silent; the triangle only halts,
         // holding its step-0 value of 15 (its linear counter was never loaded).
-        assert_eq!(apu.channel_levels(), [0, 0, 15, 0]);
+        assert_eq!(apu.channel_levels(), [0, 0, 15, 0, 0]);
     }
 
     #[test]
@@ -854,6 +1012,106 @@ mod tests {
         assert_eq!(apu.noise.shift, 0x4020);
     }
 
+    /// Starts a one-byte sample at rate $F (54 CPU cycles) and feeds `byte`.
+    fn start_dmc(apu: &mut Apu, byte: u8) {
+        apu.write_reg(0x4010, 0x0F);
+        apu.write_reg(0x4012, 0x00);
+        apu.write_reg(0x4013, 0x00);
+        apu.write_reg(0x4015, 0x10);
+        apu.clock(1);
+        assert_eq!(apu.dmc_take_fetch(), Some(0xC000));
+        apu.dmc_feed(byte);
+    }
+
+    #[test]
+    fn dmc_direct_counter_load_sets_output() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4011, 0xFF);
+        assert_eq!(apu.channel_levels()[4], 0x7F);
+        apu.write_reg(0x4011, 0x00);
+        assert_eq!(apu.channel_levels()[4], 0);
+        apu.write_reg(0x4011, 0x55);
+        assert_eq!(apu.channel_levels()[4], 0x55);
+    }
+
+    #[test]
+    fn dmc_delta_bits_step_by_two_and_clamp() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4011, 0x10);
+        start_dmc(&mut apu, 0xFF);
+        apu.clock(54);
+        assert_eq!(apu.channel_levels()[4], 0x12);
+        for _ in 0..7 {
+            apu.clock(54);
+        }
+        assert_eq!(apu.channel_levels()[4], 0x20); // eight +2 steps
+        // Clamped at 126/127 and at 0.
+        apu.write_reg(0x4011, 0x7F);
+        apu.clock(54);
+        assert_eq!(apu.channel_levels()[4], 0x7F);
+        apu.write_reg(0x4011, 0x00);
+        apu.clock(54);
+        assert_eq!(apu.channel_levels()[4], 0);
+    }
+
+    #[test]
+    fn dmc_address_and_length_reload_values() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4012, 0x02);
+        assert_eq!(apu.dmc.addr_reload, 0xC080);
+        apu.write_reg(0x4013, 0x01);
+        assert_eq!(apu.dmc.length_reload, 17);
+    }
+
+    #[test]
+    fn dmc_status_and_irq_on_sample_end() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4010, 0x8F); // IRQ enabled, rate $F
+        apu.write_reg(0x4012, 0x00);
+        apu.write_reg(0x4013, 0x00);
+        apu.write_reg(0x4015, 0x10);
+        assert_eq!(apu.read_status() & 0x10, 0x10);
+        apu.clock(1);
+        assert_eq!(apu.dmc_take_fetch(), Some(0xC000));
+        assert!(!apu.irq_asserted());
+        apu.dmc_feed(0x00);
+        // Fetching the last byte ends the sample and raises the IRQ.
+        assert_eq!(apu.read_status() & 0x80, 0x80);
+        assert!(apu.irq_asserted());
+        // Reading $4015 does not clear the DMC IRQ; writing does.
+        apu.read_status();
+        assert!(apu.irq_asserted());
+        apu.write_reg(0x4015, 0x00);
+        assert!(!apu.irq_asserted());
+    }
+
+    #[test]
+    fn dmc_loop_reloads_and_suppresses_irq() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4010, 0xCF); // IRQ enabled, loop, rate $F
+        apu.write_reg(0x4012, 0x00);
+        apu.write_reg(0x4013, 0x00);
+        apu.write_reg(0x4015, 0x10);
+        apu.clock(1);
+        assert_eq!(apu.dmc_take_fetch(), Some(0xC000));
+        apu.dmc_feed(0x00);
+        assert_eq!(apu.read_status() & 0x10, 0x10);
+        assert_eq!(apu.read_status() & 0x80, 0);
+        assert_eq!(apu.dmc.addr, 0xC000);
+    }
+
+    #[test]
+    fn dmc_stopping_via_4015_aborts_pending_fetch() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4012, 0x00);
+        apu.write_reg(0x4013, 0x00);
+        apu.write_reg(0x4015, 0x10);
+        apu.clock(1);
+        apu.write_reg(0x4015, 0x00);
+        assert_eq!(apu.read_status() & 0x10, 0);
+        assert_eq!(apu.dmc_take_fetch(), None);
+    }
+
     #[test]
     fn sample_queue_records_levels_at_audio_rate_and_drains() {
         let mut apu = Apu::new();
@@ -867,7 +1125,7 @@ mod tests {
         // 1000 CPU cycles is about 24 samples at 44.1 kHz.
         assert!((20..30).contains(&samples.len()));
         assert!(samples.iter().any(|levels| levels[0] > 0));
-        assert_eq!(apu.take_samples(), [] as [[u8; 4]; 0]);
+        assert_eq!(apu.take_samples(), [] as [[u8; 5]; 0]);
     }
 
     #[test]

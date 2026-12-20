@@ -47,7 +47,7 @@ Status as of 2026-12-19:
 | 1. Core Skeleton and ROM Loading | Done |
 | 2. CPU | Implementation and official-opcode instruction-ROM validation done |
 | 3. PPU | Requested rendering ROM coverage added; remaining timing work pending |
-| 4. Input and Audio | Input done; APU pulse/triangle/noise channels, frame sequencer, and audio-rate sample queue done (DMC deferred) |
+| 4. Input and Audio | Input done; APU pulse/triangle/noise/DMC channels, frame sequencer, and audio-rate sample queue done |
 | 5. Compatibility and Persistence | MMC1 (mapper 1) done; save states and undocumented opcodes not started |
 | 6. Browser/WebAssembly Frontend | v1 adapter + web shell done (video, audio, input); browser smoke tests done |
 
@@ -77,7 +77,7 @@ Status as of 2026-12-19:
 #### Current next steps
 
 1. **Refine timing after tests:** address remaining dot-level scrolling and sprite-evaluation edge cases if a test ROM exposes them.
-2. **Add the DMC** when a target game needs it; the audio adapter and browser playback are done.
+2. **Model DMC DMA stalls/read conflicts** if a target game needs DMC-IRQ timing accuracy.
 
 Mapper, save-state, undocumented-opcode, and frontend work remain later unless a target requires them.
 

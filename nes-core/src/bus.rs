@@ -162,6 +162,13 @@ impl Bus {
             }
         }
         self.apu.clock(cpu_cycles);
+        // Service a DMC sample-byte fetch requested during the clock.
+        // shortcut: no CPU stall or read-conflict modelling; upgrade when a
+        // target game needs DMC-IRQ timing accuracy.
+        if let Some(addr) = self.apu.dmc_take_fetch() {
+            let byte = self.read_inner(addr);
+            self.apu.dmc_feed(byte);
+        }
     }
 }
 
@@ -231,6 +238,25 @@ mod tests {
         assert!(!bus.take_nmi_sampled());
         bus.clock(1);
         assert!(bus.take_nmi_sampled());
+    }
+
+    #[test]
+    fn dmc_fetches_a_sample_byte_from_prg() {
+        // One 16 KiB PRG page whose first byte is $FF; $C000 maps to offset 0.
+        let mut data = vec![0; 16 + 0x4000];
+        data[0..4].copy_from_slice(b"NES\x1A");
+        data[4] = 1;
+        data[16] = 0xFF;
+        let mut bus = Bus::new();
+        bus.cartridge = crate::cartridge::Cartridge::from_ines(&data).unwrap();
+        bus.write(0x4010, 0x8F); // rate $F, IRQ enabled
+        bus.write(0x4012, 0x00); // $C000
+        bus.write(0x4013, 0x00); // 1 byte
+        bus.write(0x4015, 0x10); // start
+        bus.clock(1); // fetch request serviced by the bus
+        assert!(bus.apu.irq_asserted());
+        bus.clock(54); // first delta bit of $FF
+        assert_eq!(bus.apu.channel_levels()[4], 2);
     }
 
     #[test]

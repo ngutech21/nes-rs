@@ -138,15 +138,21 @@ const SMOOTH: f32 = 0.5;
 /// Simple unipolar linear mix of per-channel levels (hardware blends nonlinearly),
 /// softened by a one-pole lowpass so sample-to-sample jumps do not click.
 // Used only by the wasm-only `audio_samples`; the host test below still covers it.
-// Four levels of 15 scaled by 546 top out at 32_760, inside i16 range.
+// Four levels of 15 scaled by 546 top out at 32_760; the DMC (0..=127) at 64
+// tops out at 8_128, and the total is clamped to the i16 range.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 #[allow(clippy::cast_possible_truncation)]
-fn mix(levels: &[[u8; 4]]) -> Vec<i16> {
+fn mix(levels: &[[u8; 5]]) -> Vec<i16> {
     let mut out = Vec::with_capacity(levels.len());
     let mut smooth = 0.0f32;
     for (index, levels) in levels.iter().enumerate() {
-        // Levels sum to at most 60, so the f32 sum is exact.
-        let raw = levels.iter().copied().map(f32::from).sum::<f32>() * 546.0;
+        // The first four levels sum to at most 60, so the f32 sum is exact.
+        let raw = f32::mul_add(
+            f32::from(levels[4]),
+            64.0,
+            levels[..4].iter().copied().map(f32::from).sum::<f32>() * 546.0,
+        )
+        .clamp(0.0, 32_767.0);
         // Seed the filter with the first sample so the stream starts cleanly.
         smooth = if index == 0 {
             raw
@@ -204,8 +210,8 @@ mod tests {
 
     #[test]
     fn mix_passes_the_first_sample_then_smooths_steps() {
-        let zero = [0, 0, 0, 0];
-        let full = [15, 15, 15, 15];
+        let zero = [0, 0, 0, 0, 0];
+        let full = [15, 15, 15, 15, 0];
         let mut levels = vec![zero; 32];
         levels.extend(std::iter::repeat_n(full, 32));
         let out = mix(&levels);
@@ -214,5 +220,14 @@ mod tests {
         assert_eq!(out[32], 16_380); // step is halved, not jumped: 0.5 * 32_760
         assert!(out[63] > 32_000); // converges toward full scale
         assert!(out.iter().all(|&s| (-32_768..=32_767).contains(&s)));
+    }
+
+    #[test]
+    fn mix_dmc_contributes_without_overflowing() {
+        let out = mix(&[[0, 0, 0, 0, 127]]);
+        assert_eq!(out.len(), 1);
+        assert!(out[0] > 0);
+        // DMC alone at full scale is audible but below the four-channel peak.
+        assert!(out[0] < 32_760);
     }
 }
