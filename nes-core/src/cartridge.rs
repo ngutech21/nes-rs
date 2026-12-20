@@ -86,44 +86,41 @@ impl Cartridge {
         if prg_pages == 0 {
             return Err(CartridgeError("missing PRG ROM".into()));
         }
-        match mapper {
-            0 => {
-                if prg_pages > 2 {
-                    return Err(CartridgeError(format!(
-                        "invalid NROM PRG size: {prg_pages} pages"
-                    )));
-                }
-                if chr_pages > 1 {
-                    return Err(CartridgeError(format!(
-                        "invalid NROM CHR size: {chr_pages} pages"
-                    )));
-                }
+        if mapper == 0 {
+            if prg_pages > 2 {
+                return Err(CartridgeError(format!(
+                    "invalid NROM PRG size: {prg_pages} pages"
+                )));
             }
-            _ => {
-                if prg_pages < 2 {
-                    return Err(CartridgeError("MMC1 needs at least 32 KB PRG".into()));
-                }
-                if prg_pages > 16 {
-                    return Err(CartridgeError(format!(
-                        "MMC1 PRG size {prg_pages} pages is not emulated (max 256 KB; 512 KB SUROM/SXROM boards are unsupported)"
-                    )));
-                }
-                // Bank selection masks with `banks - 1`, which only stays in
-                // bounds for power-of-two bank counts (32 KB mode adds the
-                // address half to the masked base).
-                if !prg_pages.is_power_of_two() {
-                    return Err(CartridgeError(format!(
-                        "MMC1 PRG size {prg_pages} pages is not a power of two"
-                    )));
-                }
-                // Same for CHR: `banks - 1` masking in `mmc1_chr_index`
-                // only selects banks correctly for power-of-two counts.
-                // 0 pages is CHR-RAM, not a size error.
-                if chr_pages != 0 && (!chr_pages.is_power_of_two() || chr_pages > 32) {
-                    return Err(CartridgeError(format!(
-                        "MMC1 CHR size {chr_pages} pages is not emulated (max 32 pages / 64 KB, power of two)"
-                    )));
-                }
+            if chr_pages > 1 {
+                return Err(CartridgeError(format!(
+                    "invalid NROM CHR size: {chr_pages} pages"
+                )));
+            }
+        } else {
+            if prg_pages < 2 {
+                return Err(CartridgeError("MMC1 needs at least 32 KB PRG".into()));
+            }
+            if prg_pages > 16 {
+                return Err(CartridgeError(format!(
+                    "MMC1 PRG size {prg_pages} pages is not emulated (max 256 KB; 512 KB SUROM/SXROM boards are unsupported)"
+                )));
+            }
+            // Bank selection masks with `banks - 1`, which only stays in
+            // bounds for power-of-two bank counts (32 KB mode adds the
+            // address half to the masked base).
+            if !prg_pages.is_power_of_two() {
+                return Err(CartridgeError(format!(
+                    "MMC1 PRG size {prg_pages} pages is not a power of two"
+                )));
+            }
+            // Same for CHR: `banks - 1` masking in `mmc1_chr_index`
+            // only selects banks correctly for power-of-two counts.
+            // 0 pages is CHR-RAM, not a size error.
+            if chr_pages != 0 && (!chr_pages.is_power_of_two() || chr_pages > 32) {
+                return Err(CartridgeError(format!(
+                    "MMC1 CHR size {chr_pages} pages is not emulated (max 32 pages / 64 KB, power of two)"
+                )));
             }
         }
         let trainer = if flags6 & 0x04 != 0 { 512 } else { 0 };
@@ -171,6 +168,9 @@ impl Cartridge {
         })
     }
 
+    /// # Panics
+    /// Panics if the PRG bank count does not fit in `u8`. `from_ines` and
+    /// `empty` only construct cartridges with 2..=16 PRG banks.
     #[must_use]
     pub fn prg_read(&self, addr: u16) -> u8 {
         match self.mapper {
@@ -184,7 +184,8 @@ impl Cartridge {
                     self.prg[(addr as usize).wrapping_sub(0x8000)]
                 } else {
                     let banks = self.prg.len() / 0x4000;
-                    let mask = banks as u8 - 1;
+                    // Validated at load: 2..=16 banks.
+                    let mask = u8::try_from(banks).expect("bank count fits in u8") - 1;
                     // 0 = $8000-$BFFF half, 1 = $C000-$FFFF half.
                     let half = (addr >> 14) & 1;
                     let bank = match (mmc1.control >> 2) & 3 {
@@ -214,7 +215,7 @@ impl Cartridge {
         }
     }
 
-    pub fn prg_write(&mut self, addr: u16, value: u8) {
+    pub const fn prg_write(&mut self, addr: u16, value: u8) {
         let Mapper::Mmc1(mmc1) = &mut self.mapper else {
             return; // NROM has no writable PRG registers.
         };
@@ -291,7 +292,7 @@ impl Cartridge {
     }
 
     #[must_use]
-    pub fn mirroring(&self) -> Mirroring {
+    pub const fn mirroring(&self) -> Mirroring {
         match self.mapper {
             Mapper::Nrom => self.mirroring,
             Mapper::Mmc1(mmc1) => match mmc1.control & 3 {
@@ -403,12 +404,13 @@ mod tests {
     fn marked_mmc1_cart(prg_pages: u8, chr_pages: u8) -> Cartridge {
         let mut data = rom(0x10, prg_pages, chr_pages);
         for page in 0..prg_pages as usize {
-            data[16 + page * 0x4000] = page as u8;
+            data[16 + page * 0x4000] = u8::try_from(page).expect("PRG page fits in u8");
         }
         let chr_start = 16 + prg_pages as usize * 0x4000;
         for page in 0..chr_pages as usize * 2 {
             for offset in 0..0x1000 {
-                data[chr_start + page * 0x1000 + offset] = page as u8;
+                data[chr_start + page * 0x1000 + offset] =
+                    u8::try_from(page).expect("CHR page fits in u8");
             }
         }
         Cartridge::from_ines(&data).unwrap()
@@ -481,8 +483,9 @@ mod tests {
             cart.prg_write(0x8000, (0x09 >> i) & 1);
         }
         assert_eq!(cart.mirroring(), Mirroring::OneScreenA);
-        // The fifth write latches Control: $09 = arrangement 1 + PRG mode 2.
-        cart.prg_write(0x8000, (0x09 >> 4) & 1);
+        // The fifth write latches Control: $09 = arrangement 1 + PRG mode 2
+        // (bit 4 of $09 is 0).
+        cart.prg_write(0x8000, 0);
         assert_eq!(cart.mirroring(), Mirroring::OneScreenB);
         // CHR bank 0 via $A000: value 3 → 8 KB unit 1 → pages 2-3.
         write_shift(&mut cart, 0xA000, 3);

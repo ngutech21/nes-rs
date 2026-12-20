@@ -145,12 +145,13 @@ fn mix(levels: &[[u8; 4]]) -> Vec<i16> {
     let mut out = Vec::with_capacity(levels.len());
     let mut smooth = 0.0f32;
     for (index, levels) in levels.iter().enumerate() {
-        let raw = levels.iter().copied().map(i32::from).sum::<i32>() as f32 * 546.0;
+        // Levels sum to at most 60, so the f32 sum is exact.
+        let raw = levels.iter().copied().map(f32::from).sum::<f32>() * 546.0;
         // Seed the filter with the first sample so the stream starts cleanly.
         smooth = if index == 0 {
             raw
         } else {
-            smooth + SMOOTH * (raw - smooth)
+            SMOOTH.mul_add(raw - smooth, smooth)
         };
         out.push(smooth as i16);
     }
@@ -206,7 +207,7 @@ mod tests {
         let zero = [0, 0, 0, 0];
         let full = [15, 15, 15, 15];
         let mut levels = vec![zero; 32];
-        levels.extend(std::iter::repeat(full).take(32));
+        levels.extend(std::iter::repeat_n(full, 32));
         let out = mix(&levels);
         assert_eq!(out[0], 0); // first sample passes through untouched
         assert_eq!(out[31], 0); // still zero before the step

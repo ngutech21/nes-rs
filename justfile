@@ -1,5 +1,5 @@
 lint:
-     cargo clippy --workspace --all-targets --all-features
+     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 test:
      cargo test --workspace

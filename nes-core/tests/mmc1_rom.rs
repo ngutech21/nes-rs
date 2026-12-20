@@ -11,7 +11,7 @@ struct Prog {
 }
 
 impl Prog {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self { code: Vec::new() }
     }
 
@@ -20,15 +20,18 @@ impl Prog {
     }
 
     fn lda_abs(&mut self, addr: u16) {
-        self.code.extend([0xAD, addr as u8, (addr >> 8) as u8]);
+        let [low, high] = addr.to_le_bytes();
+        self.code.extend([0xAD, low, high]);
     }
 
     fn sta_abs(&mut self, addr: u16) {
-        self.code.extend([0x8D, addr as u8, (addr >> 8) as u8]);
+        let [low, high] = addr.to_le_bytes();
+        self.code.extend([0x8D, low, high]);
     }
 
     fn jmp_abs(&mut self, addr: u16) {
-        self.code.extend([0x4C, addr as u8, (addr >> 8) as u8]);
+        let [low, high] = addr.to_le_bytes();
+        self.code.extend([0x4C, low, high]);
     }
 
     /// Five LSB-first writes to $E000 latch the PRG bank register.
@@ -95,7 +98,7 @@ fn mmc1_program() -> Prog {
 
     prog.lda_imm(0x42);
     prog.sta_abs(0x19); // done sentinel
-    let end = PROGRAM_ADDR + prog.code.len() as u16;
+    let end = PROGRAM_ADDR + u16::try_from(prog.code.len()).expect("program fits in RAM");
     prog.jmp_abs(end);
     prog
 }
@@ -137,7 +140,10 @@ fn mmc1_program_sees_the_banks_it_selects() {
     let mut nes = Nes::from_rom(&mmc1_rom()).expect("test ROM is valid");
     let prog = mmc1_program();
     for (offset, byte) in prog.code.iter().enumerate() {
-        nes.bus.write(PROGRAM_ADDR + offset as u16, *byte);
+        nes.bus.write(
+            PROGRAM_ADDR + u16::try_from(offset).expect("program offset fits in u16"),
+            *byte,
+        );
     }
     // Run until the program has stored its sentinel.
     for _ in 0..10 {
