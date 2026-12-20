@@ -20,7 +20,7 @@ Tests passing does not clear the findings below: several are baked into golden h
 
 ## High severity
 
-### H1. MMC1 32 KB PRG mode panics on non-power-of-two PRG sizes — Confirmed
+### H1. MMC1 32 KB PRG mode panics on non-power-of-two PRG sizes — Confirmed, fixed 2026-12-20 (non-power-of-two `prg_pages` rejected at load)
 `nes-core/src/cartridge.rs:98-105` accepts MMC1 `prg_pages` 2..=16, but `:169-190` computes the bank with `mask = banks - 1`:
 ```rust
 let base = mmc1.prg_bank & 0x0E & mask;
