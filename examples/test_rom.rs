@@ -1,15 +1,16 @@
 use nes_core::Nes;
 use std::env;
+use std::error::Error;
 use std::fs;
 
-fn main() -> Result<(), nes_core::cpu::CpuError> {
-    let args: Vec<String> = env::args().collect();
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<std::ffi::OsString> = env::args_os().collect();
     if args.len() != 2 {
         eprintln!("usage: cargo run --example test_rom -- <rom.nes>");
         return Ok(());
     }
-    let rom = fs::read(&args[1]).expect("read ROM");
-    let mut nes = Nes::from_rom(&rom).expect("load ROM");
+    let rom = fs::read(&args[1])?;
+    let mut nes = Nes::from_rom(&rom)?;
     for instruction in 0..10_000_000 {
         if instruction % 1000 == 0 {
             let status = nes.read_memory(0x6000);

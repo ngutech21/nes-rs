@@ -4,10 +4,14 @@ use std::error::Error;
 use std::fs;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<String> = env::args().collect();
-    let rom = fs::read(&args[1])?;
+    let args: Vec<std::ffi::OsString> = env::args_os().collect();
+    let Some(path) = args.get(1) else {
+        eprintln!("usage: cargo run --example trace -- <rom.nes> [count]");
+        return Ok(());
+    };
+    let rom = fs::read(path)?;
     let count: usize = match args.get(2) {
-        Some(value) => value.parse()?,
+        Some(value) => value.to_str().ok_or("count must be UTF-8")?.parse()?,
         None => 100,
     };
     let mut nes = Nes::from_rom(&rom)?;

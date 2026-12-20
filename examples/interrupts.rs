@@ -1,12 +1,20 @@
 use nes_core::Nes;
 use std::env;
+use std::error::Error;
 use std::fs;
 
-fn main() -> Result<(), nes_core::cpu::CpuError> {
-    let args: Vec<String> = env::args().collect();
-    let rom = fs::read(&args[1]).expect("read ROM");
-    let mut nes = Nes::from_rom(&rom).expect("load ROM");
-    let prg = &rom[16..];
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<std::ffi::OsString> = env::args_os().collect();
+    let Some(path) = args.get(1) else {
+        eprintln!("usage: cargo run --example interrupts -- <rom.nes>");
+        return Ok(());
+    };
+    let rom = fs::read(path)?;
+    let mut nes = Nes::from_rom(&rom)?;
+    let Some(prg) = rom.get(16..).filter(|prg| prg.len() >= 6) else {
+        eprintln!("ROM too short for interrupt vectors");
+        return Ok(());
+    };
     let nmi = u16::from_le_bytes([prg[prg.len() - 6], prg[prg.len() - 5]]);
     let irq = u16::from_le_bytes([prg[prg.len() - 2], prg[prg.len() - 1]]);
     println!("vectors nmi={nmi:04X} irq={irq:04X}");

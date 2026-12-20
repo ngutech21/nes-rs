@@ -4,12 +4,12 @@ use std::fs;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().collect();
+    let args: Vec<std::ffi::OsString> = env::args_os().collect();
     if args.len() < 3 || args.len() > 4 {
         eprintln!("usage: dump_frame <rom.nes> <out.ppm> [frames]");
         return ExitCode::from(2);
     }
-    let frames = match args.get(3).map(|value| value.parse::<usize>()) {
+    let frames = match args.get(3).and_then(|value| value.to_str()).map(str::parse) {
         Some(Ok(value)) => value,
         Some(Err(_)) => {
             eprintln!("frames must be a non-negative integer");
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
     let data = match fs::read(&args[1]) {
         Ok(data) => data,
         Err(error) => {
-            eprintln!("could not read {}: {error}", args[1]);
+            eprintln!("could not read {}: {error}", args[1].to_string_lossy());
             return ExitCode::FAILURE;
         }
     };
@@ -48,9 +48,13 @@ fn main() -> ExitCode {
     let mut ppm = format!("P6\n{} {}\n255\n", frame.width, frame.height).into_bytes();
     ppm.extend_from_slice(nes.framebuffer());
     if let Err(error) = fs::write(&args[2], ppm) {
-        eprintln!("could not write {}: {error}", args[2]);
+        eprintln!("could not write {}: {error}", args[2].to_string_lossy());
         return ExitCode::FAILURE;
     }
-    println!("wrote {} after {} frames", args[2], frames);
+    println!(
+        "wrote {} after {} frames",
+        args[2].to_string_lossy(),
+        frames
+    );
     ExitCode::SUCCESS
 }

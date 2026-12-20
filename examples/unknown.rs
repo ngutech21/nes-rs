@@ -1,5 +1,6 @@
 use nes_core::Nes;
 use std::env;
+use std::error::Error;
 use std::fs;
 
 // The opcode table is intentionally kept as one exhaustive match.
@@ -160,10 +161,14 @@ const fn official(opcode: u8) -> bool {
     )
 }
 
-fn main() -> Result<(), nes_core::cpu::CpuError> {
-    let args: Vec<String> = env::args().collect();
-    let rom = fs::read(&args[1]).expect("read ROM");
-    let mut nes = Nes::from_rom(&rom).expect("load ROM");
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<std::ffi::OsString> = env::args_os().collect();
+    let Some(path) = args.get(1) else {
+        eprintln!("usage: cargo run --example unknown -- <rom.nes>");
+        return Ok(());
+    };
+    let rom = fs::read(path)?;
+    let mut nes = Nes::from_rom(&rom)?;
     for instruction in 0..2_000_000 {
         let pc = nes.cpu.pc;
         let opcode = nes.read_memory(pc);
