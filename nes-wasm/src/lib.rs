@@ -13,6 +13,8 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 pub struct Emulator {
     nes: Nes,
     buttons: u8,
+    /// One-pole lowpass state, carried across `audio_samples` calls.
+    smooth: f32,
 }
 
 #[wasm_bindgen]
@@ -23,6 +25,7 @@ impl Emulator {
         Self {
             nes: Nes::new(),
             buttons: 0,
+            smooth: -HALF_SCALE, // centred zero level, not the i16 midpoint
         }
     }
 
@@ -33,7 +36,9 @@ impl Emulator {
     pub fn load_rom(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
         self.nes
             .load_rom(bytes)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        self.smooth = -HALF_SCALE; // drop the previous ROM's filter tail
+        Ok(())
     }
 
     /// Runs one frame and blits it to the canvas. Call
@@ -61,13 +66,13 @@ impl Emulator {
         Ok(())
     }
 
-    /// Drains the frame's mixed audio samples as mono i16 (unipolar
-    /// amplitude). Call after [`Self::render`]. Web-only: the sample mix uses
+    /// Drains the frame's mixed audio samples as mono i16, centred on
+    /// zero. Call after [`Self::render`]. Web-only: the sample mix uses
     /// js-sys, which does not compile for host targets.
     #[cfg(target_arch = "wasm32")]
     #[must_use]
     pub fn audio_samples(&mut self) -> Int16Array {
-        Int16Array::new_from_slice(&mix(&self.nes.bus.apu.take_samples()))
+        Int16Array::new_from_slice(&mix(&self.nes.bus.apu.take_samples(), &mut self.smooth))
     }
 
     /// Player 1 controller bits currently held, for tests and debugging.
@@ -135,31 +140,34 @@ fn to_rgba(frame: &Frame) -> Vec<u8> {
 /// step edges of raw channel levels at the cost of brightness; tune to taste.
 const SMOOTH: f32 = 0.5;
 
-/// Simple unipolar linear mix of per-channel levels (hardware blends nonlinearly),
+/// Half of the unipolar mix scale: subtracting it centres the output on
+/// zero, so JS playback (`sample / 32768`) spans -0.5..=0.5 instead of
+/// 0.0..=1.0 with a +0.5 DC offset.
+const HALF_SCALE: f32 = 16_384.0;
+
+/// Simple linear mix of per-channel levels (hardware blends nonlinearly),
 /// softened by a one-pole lowpass so sample-to-sample jumps do not click.
+/// `smooth` is the filter's previous output, carried across calls by the
+/// caller so the filter does not restart every frame.
 // Used only by the wasm-only `audio_samples`; the host test below still covers it.
-// Four levels of 15 scaled by 546 top out at 32_760; the DMC (0..=127) at 64
-// tops out at 8_128, and the total is clamped to the i16 range.
+// Four levels of 15 scaled by 546 top out at 32_760 (16_376 centred); the
+// DMC (0..=127) at 64 tops out at 8_128, and the total is clamped to the
+// unipolar range before centring.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 #[allow(clippy::cast_possible_truncation)]
-fn mix(levels: &[[u8; 5]]) -> Vec<i16> {
+fn mix(levels: &[[u8; 5]], smooth: &mut f32) -> Vec<i16> {
     let mut out = Vec::with_capacity(levels.len());
-    let mut smooth = 0.0f32;
-    for (index, levels) in levels.iter().enumerate() {
+    for levels in levels {
         // The first four levels sum to at most 60, so the f32 sum is exact.
         let raw = f32::mul_add(
             f32::from(levels[4]),
             64.0,
             levels[..4].iter().copied().map(f32::from).sum::<f32>() * 546.0,
         )
-        .clamp(0.0, 32_767.0);
-        // Seed the filter with the first sample so the stream starts cleanly.
-        smooth = if index == 0 {
-            raw
-        } else {
-            SMOOTH.mul_add(raw - smooth, smooth)
-        };
-        out.push(smooth as i16);
+        .clamp(0.0, 32_767.0)
+            - HALF_SCALE;
+        *smooth = SMOOTH.mul_add(raw - *smooth, *smooth);
+        out.push(*smooth as i16);
     }
     out
 }
@@ -209,25 +217,34 @@ mod tests {
     }
 
     #[test]
-    fn mix_passes_the_first_sample_then_smooths_steps() {
+    fn mix_centres_zero_and_smooths_steps() {
         let zero = [0, 0, 0, 0, 0];
         let full = [15, 15, 15, 15, 0];
-        let mut levels = vec![zero; 32];
-        levels.extend(std::iter::repeat_n(full, 32));
-        let out = mix(&levels);
-        assert_eq!(out[0], 0); // first sample passes through untouched
-        assert_eq!(out[31], 0); // still zero before the step
-        assert_eq!(out[32], 16_380); // step is halved, not jumped: 0.5 * 32_760
-        assert!(out[63] > 32_000); // converges toward full scale
-        assert!(out.iter().all(|&s| (-32_768..=32_767).contains(&s)));
+        let mut smooth = -HALF_SCALE;
+        let out = mix(&[zero; 32], &mut smooth);
+        assert!(out.iter().all(|&s| s == -16_384)); // centred zero level
+        let out = mix(&[full; 32], &mut smooth);
+        assert_eq!(out[0], -4); // step is halved: midpoint of -16_384 and 16_376
+        assert!(out[31] > 16_000); // converges toward the centred peak
+        assert!(out.iter().all(|&s| (-16_384..=16_376).contains(&s)));
+    }
+
+    #[test]
+    fn mix_carries_smooth_state_across_calls() {
+        let full = [15, 15, 15, 15, 0];
+        let mut smooth = -HALF_SCALE;
+        assert_eq!(mix(&[full], &mut smooth), vec![-4]);
+        // A restart would repeat -4; a carried state continues toward 16_376.
+        assert_eq!(mix(&[full], &mut smooth), vec![8_186]);
     }
 
     #[test]
     fn mix_dmc_contributes_without_overflowing() {
-        let out = mix(&[[0, 0, 0, 0, 127]]);
+        let mut smooth = -HALF_SCALE;
+        let out = mix(&[[0, 0, 0, 0, 127]], &mut smooth);
         assert_eq!(out.len(), 1);
-        assert!(out[0] > 0);
-        // DMC alone at full scale is audible but below the four-channel peak.
-        assert!(out[0] < 32_760);
+        // DMC alone (8_128, centred -8_256) moves up from the zero level
+        // but stays below its own centred target, let alone the peak.
+        assert!(out[0] > -16_384 && out[0] < -8_256);
     }
 }
