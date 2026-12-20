@@ -563,11 +563,9 @@ impl Ppu {
             }
         }
         if visible && self.dot == 0 {
-            if self.scanline > 0 {
-                std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
-            }
+            self.evaluate_sprites(self.scanline);
+            std::mem::swap(&mut self.sprite_selected, &mut self.next_sprite_selected);
             self.render_scanline(cart);
-            self.evaluate_sprites(self.scanline + 1);
         }
         if visible && self.overflow_dot == Some(self.dot) {
             self.status |= 0x20;
@@ -818,6 +816,32 @@ mod tests {
         assert_eq!(ppu.overflow_dot, Some(130));
         ppu.dot = 130;
         ppu.tick(&cart);
+        assert_eq!(ppu.status & 0x20, 0x20);
+    }
+
+    #[test]
+    fn sprite_overflow_fires_on_evaluated_line_not_previous() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        ppu.write_reg(1, 0x18, &mut cart);
+        for sprite in 0..9 {
+            ppu.write_oam(sprite * 4, 0);
+            ppu.write_oam(sprite * 4 + 1, 0);
+            ppu.write_oam(
+                sprite * 4 + 3,
+                u8::try_from(sprite * 8).expect("sprite position fits in u8"),
+            );
+        }
+        // Nine sprites with top=1 overflow on line 1, not line 0.
+        while !(ppu.scanline == 0 && ppu.dot == 130) {
+            ppu.advance(1, &cart);
+        }
+        ppu.advance(1, &cart);
+        assert_eq!(ppu.status & 0x20, 0);
+        while !(ppu.scanline == 1 && ppu.dot == 130) {
+            ppu.advance(1, &cart);
+        }
+        ppu.advance(1, &cart);
         assert_eq!(ppu.status & 0x20, 0x20);
     }
 

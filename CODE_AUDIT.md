@@ -41,7 +41,7 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### H5. PPU line 0 renders with the previous frame's vertical scroll — Confirmed, fixed 2026-12-20 (`render_v = v` after pre-render `copy_vertical()`, regression test added)
 `render_v` is captured only at dot 257 (`ppu.rs:590-593`), but the pre-render vertical copy (`ppu.rs:611-613`) never refreshes it, and `render_scanline` renders from `render_v`. Visible lines ≥1 are fine (dot 257 follows `increment_y`); line 0 uses the last visible line's `render_v`, before the vertical copy. **Fix:** set `self.render_v = self.v` after `copy_vertical()`.
 
-### H6. Sprite-overflow flag fires one scanline early — Confirmed
+### H6. Sprite-overflow flag fires one scanline early — Confirmed, fixed 2026-12-20 (evaluate current line at dot 0 so `overflow_dot` belongs to the rendered line; regression test added)
 `ppu.rs:565-575`: evaluation at dot 0 of line N stores `overflow_dot` for line N+1, but the check `self.overflow_dot == Some(self.dot)` runs during line N. The flag then fires at dot 130 of line N (not N+1), and the dot-0 evaluation for N+1 clears `overflow_dot` before N+1's dot 130. Coarse Blargg polling still passes (flag persists), so `ppu_rom` is green; the unit test masks it by calling `render_line` directly. **Fix:** store `(scanline, dot)`, or evaluate progressively (see M4).
 
 ### H7. MMC1 CHR-RAM banking is ignored on read and write — Confirmed, fixed 2026-12-20 (shared `mmc1_chr_index` for read and write)
