@@ -258,10 +258,10 @@ impl Triangle {
         }
     }
 
+    // Halting (either counter at zero) freezes the sequencer in `tick`;
+    // the output holds the last step's value rather than going silent.
     const fn level(&self) -> u8 {
-        if self.length == 0 || self.linear_counter == 0 {
-            0
-        } else if self.step < 16 {
+        if self.step < 16 {
             15 - self.step
         } else {
             self.step - 16
@@ -387,7 +387,6 @@ impl Apu {
                         pulse.env.loop_flag = value & 0x20 != 0;
                         pulse.env.constant = value & 0x10 != 0;
                         pulse.env.volume = value & 0x0F;
-                        pulse.env.start = true;
                     }
                     1 => {
                         pulse.sweep_enabled = value & 0x80 != 0;
@@ -423,7 +422,6 @@ impl Apu {
                 self.noise.env.loop_flag = value & 0x20 != 0;
                 self.noise.env.constant = value & 0x10 != 0;
                 self.noise.env.volume = value & 0x0F;
-                self.noise.env.start = true;
             }
             0x400E => {
                 self.noise.mode = value & 0x80 != 0;
@@ -655,13 +653,15 @@ mod tests {
     }
 
     #[test]
-    fn length_counter_silences_channel_at_zero() {
+    fn length_counter_expires_pulses_and_noise_but_triangle_holds() {
         let mut apu = Apu::new();
         load_all_lengths(&mut apu);
         // Length index 0 lasts 10 half frames, reached around 149k CPU cycles.
         apu.clock(150_000);
         assert_eq!(apu.read_status() & 0x0F, 0);
-        assert_eq!(apu.channel_levels(), [0, 0, 0, 0]);
+        // Pulses (period 0) and noise go silent; the triangle only halts,
+        // holding its step-0 value of 15 (its linear counter was never loaded).
+        assert_eq!(apu.channel_levels(), [0, 0, 15, 0]);
     }
 
     #[test]
@@ -676,6 +676,9 @@ mod tests {
     fn envelope_restarts_decays_and_loops() {
         let mut apu = Apu::new();
         apu.write_reg(0x4000, 0x1F);
+        // $4000 sets volume/duty only; the start flag comes from $4003.
+        assert!(!apu.pulse[0].env.start);
+        apu.write_reg(0x4003, 0x00);
         assert!(apu.pulse[0].env.start);
         apu.quarter_frame();
         assert!(!apu.pulse[0].env.start);
@@ -687,7 +690,9 @@ mod tests {
         apu.quarter_frame();
         assert_eq!(apu.pulse[0].env.decay, 14);
 
+        // Restart via $4003 with the loop flag set on $4000 first.
         apu.write_reg(0x4000, 0x2F);
+        apu.write_reg(0x4003, 0x00);
         apu.quarter_frame();
         assert_eq!(apu.pulse[0].env.decay, 15);
         // Each decay step takes volume+1 = 16 quarter frames; after the last one
@@ -699,6 +704,23 @@ mod tests {
 
         apu.write_reg(0x4000, 0x3F);
         assert_eq!(apu.pulse[0].env.output(), 15);
+    }
+
+    #[test]
+    fn writing_4000_does_not_restart_envelope_decay() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4000, 0x1F);
+        apu.write_reg(0x4003, 0x00);
+        apu.quarter_frame();
+        for _ in 0..16 {
+            apu.quarter_frame();
+        }
+        assert_eq!(apu.pulse[0].env.decay, 14);
+        // A duty/volume tweak must not reset the decay counter.
+        apu.write_reg(0x4000, 0x1F);
+        assert!(!apu.pulse[0].env.start);
+        apu.quarter_frame();
+        assert_eq!(apu.pulse[0].env.decay, 14);
     }
 
     #[test]
@@ -759,7 +781,8 @@ mod tests {
         let mut apu = Apu::new();
         apu.write_reg(0x400B, 0xF8);
         assert!(apu.triangle.reload_flag);
-        assert_eq!(apu.triangle.level(), 0);
+        // Halted (linear counter still 0): the sequencer holds step 0, level 15.
+        assert_eq!(apu.triangle.level(), 15);
         apu.quarter_frame();
         // Control flag clear: the reload flag is cleared and the counter decrements.
         assert!(!apu.triangle.reload_flag);
@@ -802,6 +825,22 @@ mod tests {
         }
         apu.clock(2);
         assert_eq!((apu.triangle.step, apu.triangle.level()), (0, 15));
+    }
+
+    #[test]
+    fn triangle_holds_last_value_when_disabled_via_4015() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4008, 0xFF);
+        apu.write_reg(0x400B, 0xF8);
+        apu.quarter_frame();
+        apu.write_reg(0x400A, 0x01);
+        apu.clock(4);
+        assert_eq!((apu.triangle.step, apu.triangle.level()), (2, 13));
+        // Clearing the length counter halts the sequencer; it must hold
+        // level 13, not go silent.
+        apu.write_reg(0x4015, 0x00);
+        apu.clock(100);
+        assert_eq!((apu.triangle.step, apu.triangle.level()), (2, 13));
     }
 
     #[test]
