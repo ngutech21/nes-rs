@@ -44,7 +44,7 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### H6. Sprite-overflow flag fires one scanline early — Confirmed
 `ppu.rs:565-575`: evaluation at dot 0 of line N stores `overflow_dot` for line N+1, but the check `self.overflow_dot == Some(self.dot)` runs during line N. The flag then fires at dot 130 of line N (not N+1), and the dot-0 evaluation for N+1 clears `overflow_dot` before N+1's dot 130. Coarse Blargg polling still passes (flag persists), so `ppu_rom` is green; the unit test masks it by calling `render_line` directly. **Fix:** store `(scanline, dot)`, or evaluate progressively (see M4).
 
-### H7. MMC1 CHR-RAM banking is ignored on read and write — Confirmed
+### H7. MMC1 CHR-RAM banking is ignored on read and write — Confirmed, fixed 2026-12-20 (shared `mmc1_chr_index` for read and write)
 `nes-core/src/cartridge.rs:236-237` and `:258-263`: the `chr_ram` branches index the 8 KB buffer linearly (`addr & 0x1FFF`), never applying the 4 KB/8 KB bank selection that the CHR-ROM branches do. Changing `chr0`/`chr1` has no effect; writes land in the wrong physical bank. **Fix:** apply the same bank selection in both `chr_ram` branches, using current `chr0`/`chr1` and Control CHR-mode bit.
 
 ### H8. One failed `render()` kills the web rAF loop forever — Confirmed
