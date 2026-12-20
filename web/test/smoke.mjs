@@ -15,6 +15,7 @@ const MIME = {
   '.html': 'text/html',
   '.js': 'text/javascript',
   '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
 };
 
 const server = createServer(async (req, res) => {
