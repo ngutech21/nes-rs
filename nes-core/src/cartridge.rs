@@ -103,6 +103,14 @@ impl Cartridge {
                         "MMC1 PRG size {prg_pages} pages is not emulated (max 256 KB; 512 KB SUROM/SXROM boards are unsupported)"
                     )));
                 }
+                // Bank selection masks with `banks - 1`, which only stays in
+                // bounds for power-of-two bank counts (32 KB mode adds the
+                // address half to the masked base).
+                if !prg_pages.is_power_of_two() {
+                    return Err(CartridgeError(format!(
+                        "MMC1 PRG size {prg_pages} pages is not a power of two"
+                    )));
+                }
             }
         }
         let trainer = if flags6 & 0x04 != 0 { 512 } else { 0 };
@@ -405,6 +413,14 @@ mod tests {
         assert!(Cartridge::from_ines(&rom(0x10, 1, 0)).is_err());
         // 512 KB boards (SUROM/SXROM) are rejected by size, not mistranslated.
         assert!(Cartridge::from_ines(&rom(0x10, 32, 0)).is_err());
+        // Non-power-of-two bank counts would index past the PRG vector in
+        // 32 KB mode; reject them at load instead of panicking at run time.
+        for prg_pages in [3, 5, 6, 7, 9, 12, 15] {
+            assert!(Cartridge::from_ines(&rom(0x10, prg_pages, 0)).is_err());
+        }
+        for prg_pages in [2, 4, 8, 16] {
+            assert!(Cartridge::from_ines(&rom(0x10, prg_pages, 0)).is_ok());
+        }
     }
 
     #[test]
