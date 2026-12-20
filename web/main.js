@@ -10,6 +10,7 @@ for (const el of document.querySelectorAll('[data-btn]')) padBtns[el.dataset.btn
 let running = false;
 let powerOn = true;
 let lastRom = null;
+let lastRomName = null;
 
 // shortcut: ScriptProcessorNode is deprecated but needs no isolation headers
 // or extra modules; move to AudioWorklet if browsers ever drop it.
@@ -58,51 +59,66 @@ function startAudio() {
 document.getElementById('rom').addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
+  // Clear immediately (after capturing the File): browsers only fire
+  // `change` when the selection differs, so without this re-picking the
+  // same ROM after a successful load would be a silent no-op.
+  event.target.value = '';
   let bytes;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
+    // Audio setup runs before load_rom so a setup failure leaves the
+    // emulator and lastRom untouched, like a parse failure does.
+    startAudio();
+    await audio.ctx.resume();
     emulator.load_rom(bytes);
+    if (!running) {
+      const loop = () => {
+        try {
+          if (powerOn) {
+            // Chrome suspends contexts created without a gesture; resume heals on the first real click
+            if (audio.ctx.state === 'suspended') audio.ctx.resume();
+            // Run whole frames until the ring is full again, so emulation is paced by
+            // the audio clock rather than the display refresh. This removes pitch
+            // drift and dropouts on high-refresh or throttled displays.
+            let frames = 0;
+            while (audio.count < TARGET_FILL && frames < MAX_FRAMES) {
+              emulator.render(canvas);
+              audio.push(emulator.audio_samples());
+              frames += 1;
+            }
+          }
+        } catch (error) {
+          // A failed frame must not kill the loop: drop any stranded samples and
+          // surface the error instead of freezing silently.
+          try { emulator.audio_samples(); } catch { /* keep the loop alive */ }
+          document.getElementById('cart-hint').textContent =
+            `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+          led.classList.remove('on');
+        } finally {
+          requestAnimationFrame(loop);
+        }
+      };
+      requestAnimationFrame(loop);
+      running = true;
+    }
   } catch (error) {
-    // Keep the previous lastRom: the emulator still holds the last good ROM.
-    event.target.value = '';
-    document.getElementById('cart-hint').textContent =
-      `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+    // Nothing was committed: load_rom only replaces the cartridge on
+    // success and audio setup runs before it, so the emulator and
+    // lastRom still hold the previous ROM. Restore its name in the hint
+    // instead of leaving an ERROR beside a still-running game; keep the
+    // reason on title (and in the hint when there is no previous ROM).
+    const message = error instanceof Error ? error.message : String(error);
+    const hint = document.getElementById('cart-hint');
+    hint.title = message;
+    hint.textContent = lastRomName ?? `ERROR: ${message}`;
     return;
   }
   lastRom = bytes;
-  document.getElementById('cart-hint').textContent = file.name;
+  lastRomName = file.name;
+  const hint = document.getElementById('cart-hint');
+  hint.textContent = file.name;
+  hint.title = '';
   led.classList.toggle('on', powerOn);
-  startAudio();
-  audio.ctx.resume();
-  if (running) return;
-  running = true;
-  const loop = () => {
-    try {
-      if (powerOn) {
-        // Chrome suspends contexts created without a gesture; resume heals on the first real click
-        if (audio.ctx.state === 'suspended') audio.ctx.resume();
-        // Run whole frames until the ring is full again, so emulation is paced by
-        // the audio clock rather than the display refresh. This removes pitch
-        // drift and dropouts on high-refresh or throttled displays.
-        let frames = 0;
-        while (audio.count < TARGET_FILL && frames < MAX_FRAMES) {
-          emulator.render(canvas);
-          audio.push(emulator.audio_samples());
-          frames += 1;
-        }
-      }
-    } catch (error) {
-      // A failed frame must not kill the loop: drop any stranded samples and
-      // surface the error instead of freezing silently.
-      try { emulator.audio_samples(); } catch { /* keep the loop alive */ }
-      document.getElementById('cart-hint').textContent =
-        `ERROR: ${error instanceof Error ? error.message : String(error)}`;
-      led.classList.remove('on');
-    } finally {
-      requestAnimationFrame(loop);
-    }
-  };
-  requestAnimationFrame(loop);
 });
 
 document.getElementById('reset').addEventListener('click', () => {
