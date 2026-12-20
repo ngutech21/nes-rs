@@ -280,6 +280,22 @@ impl Cpu {
         result
     }
 
+    // Unofficial RMW+ALU: transform memory, write it back, then apply the
+    // ALU op to the transformed value (which overwrites Z/N, and C/V for
+    // ADC/SBC). Transform and ALU both run on `self` via the closures.
+    fn rmw_alu(
+        &mut self,
+        bus: &mut Bus,
+        mode: Mode,
+        transform: impl FnOnce(&mut Self, u8) -> u8,
+        alu: impl FnOnce(&mut Self, u8),
+    ) {
+        let (addr, _) = self.address(bus, mode);
+        let result = transform(self, bus.read(addr));
+        bus.write(addr, result);
+        alu(self, result);
+    }
+
     /// Executes one instruction or services a pending interrupt.
     ///
     /// # Errors
@@ -494,7 +510,7 @@ impl Cpu {
                 5 + u32::from(c)
             }
 
-            0xE9 => {
+            0xE9 | 0xEB => {
                 let (v, _) = self.read_operand(bus, Mode::Immediate);
                 self.sbc(v);
                 2
@@ -1109,6 +1125,460 @@ impl Cpu {
                 self.set_flag(DECIMAL, true);
                 2
             }
+            // Unofficial RMW+ALU: shift/rotate, inc, or dec memory, then
+            // combine the result with A (or compare it). izy/aby/abx costs
+            // are flat — no extra cycle on a page cross.
+            0x03 => {
+                self.rmw_alu(bus, Mode::IndirectX, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x07 => {
+                self.rmw_alu(bus, Mode::ZeroPage, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                5
+            }
+            0x0F => {
+                self.rmw_alu(bus, Mode::Absolute, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x17 => {
+                self.rmw_alu(bus, Mode::ZeroPageX, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x1F => {
+                self.rmw_alu(bus, Mode::AbsoluteX, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x13 => {
+                self.rmw_alu(bus, Mode::IndirectY, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x1B => {
+                self.rmw_alu(bus, Mode::AbsoluteY, Self::shift_left, |cpu, v| {
+                    cpu.a |= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x23 => {
+                self.rmw_alu(bus, Mode::IndirectX, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x27 => {
+                self.rmw_alu(bus, Mode::ZeroPage, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                5
+            }
+            0x2F => {
+                self.rmw_alu(bus, Mode::Absolute, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x37 => {
+                self.rmw_alu(bus, Mode::ZeroPageX, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x3F => {
+                self.rmw_alu(bus, Mode::AbsoluteX, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x33 => {
+                self.rmw_alu(bus, Mode::IndirectY, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x3B => {
+                self.rmw_alu(bus, Mode::AbsoluteY, Self::rotate_left, |cpu, v| {
+                    cpu.a &= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x43 => {
+                self.rmw_alu(bus, Mode::IndirectX, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x47 => {
+                self.rmw_alu(bus, Mode::ZeroPage, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                5
+            }
+            0x4F => {
+                self.rmw_alu(bus, Mode::Absolute, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x57 => {
+                self.rmw_alu(bus, Mode::ZeroPageX, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                6
+            }
+            0x5F => {
+                self.rmw_alu(bus, Mode::AbsoluteX, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x53 => {
+                self.rmw_alu(bus, Mode::IndirectY, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                8
+            }
+            0x5B => {
+                self.rmw_alu(bus, Mode::AbsoluteY, Self::shift_right, |cpu, v| {
+                    cpu.a ^= v;
+                    cpu.set_zn(cpu.a);
+                });
+                7
+            }
+            0x63 => {
+                self.rmw_alu(bus, Mode::IndirectX, Self::rotate_right, Self::adc);
+                8
+            }
+            0x67 => {
+                self.rmw_alu(bus, Mode::ZeroPage, Self::rotate_right, Self::adc);
+                5
+            }
+            0x6F => {
+                self.rmw_alu(bus, Mode::Absolute, Self::rotate_right, Self::adc);
+                6
+            }
+            0x77 => {
+                self.rmw_alu(bus, Mode::ZeroPageX, Self::rotate_right, Self::adc);
+                6
+            }
+            0x7F => {
+                self.rmw_alu(bus, Mode::AbsoluteX, Self::rotate_right, Self::adc);
+                7
+            }
+            0x73 => {
+                self.rmw_alu(bus, Mode::IndirectY, Self::rotate_right, Self::adc);
+                8
+            }
+            0x7B => {
+                self.rmw_alu(bus, Mode::AbsoluteY, Self::rotate_right, Self::adc);
+                7
+            }
+            0xC3 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::IndirectX,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                8
+            }
+            0xC7 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::ZeroPage,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                5
+            }
+            0xCF => {
+                self.rmw_alu(
+                    bus,
+                    Mode::Absolute,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                6
+            }
+            0xD7 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::ZeroPageX,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                6
+            }
+            0xDF => {
+                self.rmw_alu(
+                    bus,
+                    Mode::AbsoluteX,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                7
+            }
+            0xD3 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::IndirectY,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                8
+            }
+            0xDB => {
+                self.rmw_alu(
+                    bus,
+                    Mode::AbsoluteY,
+                    |cpu, v| {
+                        let r = v.wrapping_sub(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    |cpu, v| cpu.compare(cpu.a, v),
+                );
+                7
+            }
+            0xE3 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::IndirectX,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                8
+            }
+            0xE7 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::ZeroPage,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                5
+            }
+            0xEF => {
+                self.rmw_alu(
+                    bus,
+                    Mode::Absolute,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                6
+            }
+            0xF7 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::ZeroPageX,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                6
+            }
+            0xFF => {
+                self.rmw_alu(
+                    bus,
+                    Mode::AbsoluteX,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                7
+            }
+            0xF3 => {
+                self.rmw_alu(
+                    bus,
+                    Mode::IndirectY,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                8
+            }
+            0xFB => {
+                self.rmw_alu(
+                    bus,
+                    Mode::AbsoluteY,
+                    |cpu, v| {
+                        let r = v.wrapping_add(1);
+                        cpu.set_zn(r);
+                        r
+                    },
+                    Self::sbc,
+                );
+                7
+            }
+
+            // Unofficial LAX: load A and X with the same value.
+            0xA3 => {
+                let (v, _) = self.read_operand(bus, Mode::IndirectX);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                6
+            }
+            0xA7 => {
+                let (v, _) = self.read_operand(bus, Mode::ZeroPage);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                3
+            }
+            0xAF => {
+                let (v, _) = self.read_operand(bus, Mode::Absolute);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                4
+            }
+            0xB7 => {
+                let (v, _) = self.read_operand(bus, Mode::ZeroPageY);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                4
+            }
+            0xAB => {
+                let (v, _) = self.read_operand(bus, Mode::Immediate);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                2
+            }
+            0xB3 => {
+                let (v, c) = self.read_operand(bus, Mode::IndirectY);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                5 + u32::from(c)
+            }
+            0xBF => {
+                let (v, c) = self.read_operand(bus, Mode::AbsoluteY);
+                self.a = v;
+                self.x = v;
+                self.set_zn(v);
+                4 + u32::from(c)
+            }
+
+            // Unofficial SAX: store A & X, no flags.
+            0x83 => {
+                self.write_operand(bus, Mode::IndirectX, self.a & self.x);
+                6
+            }
+            0x87 => {
+                self.write_operand(bus, Mode::ZeroPage, self.a & self.x);
+                3
+            }
+            0x8F => {
+                self.write_operand(bus, Mode::Absolute, self.a & self.x);
+                4
+            }
+            0x97 => {
+                self.write_operand(bus, Mode::ZeroPageY, self.a & self.x);
+                4
+            }
+
+            // Unofficial immediate ALU: AND the operand into A, then shift
+            // (ANC keeps only the carry from bit 7; ALR is a real LSR).
+            // AXS subtracts from (A & X) and sets flags like CMP.
+            0x0B | 0x2B => {
+                let (v, _) = self.read_operand(bus, Mode::Immediate);
+                self.a &= v;
+                self.set_flag(CARRY, self.a & 0x80 != 0);
+                self.set_zn(self.a);
+                2
+            }
+            0x4B => {
+                let (v, _) = self.read_operand(bus, Mode::Immediate);
+                self.a &= v;
+                self.a = self.shift_right(self.a);
+                2
+            }
+            0xCB => {
+                let (v, _) = self.read_operand(bus, Mode::Immediate);
+                let temp = self.a & self.x;
+                self.compare(temp, v);
+                self.x = temp.wrapping_sub(v);
+                2
+            }
+
             // Unofficial NOPs: fetch the operand (and read the target, for
             // side effects) but change no state.
             0x1A | 0x3A | 0x5A | 0x7A | 0xDA | 0xFA | 0xEA => 2,
@@ -1441,9 +1911,344 @@ mod tests {
         }
     }
 
+    // Encodes the operand for `target` at 0x0201.. and returns the pc
+    // after it. Immediate callers write their byte themselves.
+    fn write_operand_for(bus: &mut Bus, mode: Mode, target: u16, x: u8, y: u8) -> u16 {
+        match mode {
+            Mode::Immediate => 0x0202,
+            Mode::ZeroPage => {
+                bus.write(0x0201, u8::try_from(target).unwrap());
+                0x0202
+            }
+            Mode::ZeroPageX => {
+                bus.write(0x0201, u8::try_from(target).unwrap().wrapping_sub(x));
+                0x0202
+            }
+            Mode::ZeroPageY => {
+                bus.write(0x0201, u8::try_from(target).unwrap().wrapping_sub(y));
+                0x0202
+            }
+            Mode::Absolute => {
+                let [lo, hi] = target.to_le_bytes();
+                bus.write(0x0201, lo);
+                bus.write(0x0202, hi);
+                0x0203
+            }
+            Mode::AbsoluteX => {
+                let [lo, hi] = target.wrapping_sub(u16::from(x)).to_le_bytes();
+                bus.write(0x0201, lo);
+                bus.write(0x0202, hi);
+                0x0203
+            }
+            Mode::AbsoluteY => {
+                let [lo, hi] = target.wrapping_sub(u16::from(y)).to_le_bytes();
+                bus.write(0x0201, lo);
+                bus.write(0x0202, hi);
+                0x0203
+            }
+            Mode::IndirectX => {
+                let [lo, hi] = target.to_le_bytes();
+                let ptr = 0x20_u16.wrapping_add(u16::from(x));
+                bus.write(0x0201, 0x20);
+                bus.write(ptr, lo);
+                bus.write(ptr.wrapping_add(1), hi);
+                0x0202
+            }
+            Mode::IndirectY => {
+                let [lo, hi] = target.wrapping_sub(u16::from(y)).to_le_bytes();
+                bus.write(0x0201, 0x20);
+                bus.write(0x20, lo);
+                bus.write(0x21, hi);
+                0x0202
+            }
+        }
+    }
+
+    #[test]
+    fn unofficial_rmw_alu_covers_all_families_and_modes() {
+        struct Family {
+            opcodes: [u8; 7], // izx, zp, abs, zpx, abx, izy, aby
+            a: u8,
+            carry: bool,
+            mem: u8,
+            new_mem: u8,
+            new_a: u8,
+            flags: u8,
+        }
+        const MODES: &[(Mode, u32)] = &[
+            (Mode::IndirectX, 8),
+            (Mode::ZeroPage, 5),
+            (Mode::Absolute, 6),
+            (Mode::ZeroPageX, 6),
+            (Mode::AbsoluteX, 7),
+            (Mode::IndirectY, 8),
+            (Mode::AbsoluteY, 7),
+        ];
+        const FAMILIES: &[Family] = &[
+            Family {
+                opcodes: [0x03, 0x07, 0x0F, 0x17, 0x1F, 0x13, 0x1B],
+                a: 0x55,
+                carry: false,
+                mem: 0x81,
+                new_mem: 0x02,
+                new_a: 0x57,
+                flags: CARRY,
+            },
+            Family {
+                opcodes: [0x23, 0x27, 0x2F, 0x37, 0x3F, 0x33, 0x3B],
+                a: 0x55,
+                carry: true,
+                mem: 0x81,
+                new_mem: 0x03,
+                new_a: 0x01,
+                flags: CARRY,
+            },
+            Family {
+                opcodes: [0x43, 0x47, 0x4F, 0x57, 0x5F, 0x53, 0x5B],
+                a: 0x55,
+                carry: false,
+                mem: 0x81,
+                new_mem: 0x40,
+                new_a: 0x15,
+                flags: CARRY,
+            },
+            Family {
+                opcodes: [0x63, 0x67, 0x6F, 0x77, 0x7F, 0x73, 0x7B],
+                a: 0x55,
+                carry: true,
+                mem: 0x81,
+                new_mem: 0xC0,
+                new_a: 0x16,
+                flags: CARRY,
+            },
+            Family {
+                opcodes: [0xC3, 0xC7, 0xCF, 0xD7, 0xDF, 0xD3, 0xDB],
+                a: 0x55,
+                carry: false,
+                mem: 0x00,
+                new_mem: 0xFF,
+                new_a: 0x55,
+                flags: 0,
+            },
+            Family {
+                opcodes: [0xE3, 0xE7, 0xEF, 0xF7, 0xFF, 0xF3, 0xFB],
+                a: 0x55,
+                carry: false,
+                mem: 0xFF,
+                new_mem: 0x00,
+                new_a: 0x54,
+                flags: CARRY,
+            },
+        ];
+        for family in FAMILIES {
+            for (index, &(mode, cycles)) in MODES.iter().enumerate() {
+                let opcode = family.opcodes[index];
+                let target = if matches!(mode, Mode::ZeroPage | Mode::ZeroPageX) {
+                    0x42
+                } else {
+                    0x0342
+                };
+                let (cpu, mut bus, pc, actual_cycles) =
+                    run_rmw_alu_case(opcode, mode, target, family.a, family.carry, family.mem);
+                assert_eq!(actual_cycles, cycles, "opcode {opcode:02X}");
+                assert_eq!(cpu.pc, pc, "opcode {opcode:02X}");
+                assert_eq!(cpu.a, family.new_a, "opcode {opcode:02X}");
+                assert_eq!((cpu.x, cpu.y), (0x02, 0x10), "opcode {opcode:02X}");
+                assert_eq!(
+                    cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW),
+                    family.flags,
+                    "opcode {opcode:02X}"
+                );
+                assert_eq!(bus.read(target), family.new_mem, "opcode {opcode:02X}");
+            }
+        }
+    }
+
+    fn run_rmw_alu_case(
+        opcode: u8,
+        mode: Mode,
+        target: u16,
+        a: u8,
+        carry: bool,
+        mem: u8,
+    ) -> (Cpu, Bus, u16, u32) {
+        let mut bus = Bus::new();
+        let mut cpu = Cpu::new();
+        cpu.pc = 0x0200;
+        cpu.a = a;
+        cpu.x = 0x02;
+        cpu.y = 0x10;
+        cpu.status = INTERRUPT | UNUSED | if carry { CARRY } else { 0 };
+        bus.write(0x0200, opcode);
+        let pc = write_operand_for(&mut bus, mode, target, 0x02, 0x10);
+        bus.write(target, mem);
+        let cycles = cpu.step(&mut bus).unwrap();
+        (cpu, bus, pc, cycles)
+    }
+
+    #[test]
+    fn unofficial_lax_loads_a_and_x() {
+        const CASES: &[(u8, Mode, Option<u16>, u32)] = &[
+            (0xA3, Mode::IndirectX, Some(0x0342), 6),
+            (0xA7, Mode::ZeroPage, Some(0x42), 3),
+            (0xAF, Mode::Absolute, Some(0x0342), 4),
+            (0xB7, Mode::ZeroPageY, Some(0x42), 4),
+            (0xAB, Mode::Immediate, None, 2),
+            (0xB3, Mode::IndirectY, Some(0x0342), 5),
+            (0xBF, Mode::AbsoluteY, Some(0x0342), 4),
+            (0xB3, Mode::IndirectY, Some(0x030F), 6), // page cross
+            (0xBF, Mode::AbsoluteY, Some(0x030F), 5), // page cross
+        ];
+        for &(opcode, mode, target, cycles) in CASES {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.x = 0x02;
+            cpu.y = 0x10;
+            cpu.status = INTERRUPT | UNUSED;
+            bus.write(0x0200, opcode);
+            let pc = if let Some(target) = target {
+                bus.write(target, 0x80);
+                write_operand_for(&mut bus, mode, target, 0x02, 0x10)
+            } else {
+                bus.write(0x0201, 0x80);
+                0x0202
+            };
+            assert_eq!(cpu.step(&mut bus), Ok(cycles), "opcode {opcode:02X}");
+            assert_eq!(cpu.pc, pc, "opcode {opcode:02X}");
+            assert_eq!((cpu.a, cpu.x), (0x80, 0x80), "opcode {opcode:02X}");
+            assert_eq!(
+                cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW),
+                NEGATIVE,
+                "opcode {opcode:02X}"
+            );
+        }
+    }
+
+    #[test]
+    fn unofficial_sax_stores_a_and_x_mask_without_flags() {
+        const CASES: &[(u8, Mode, u16, u32)] = &[
+            (0x83, Mode::IndirectX, 0x0342, 6),
+            (0x87, Mode::ZeroPage, 0x42, 3),
+            (0x8F, Mode::Absolute, 0x0342, 4),
+            (0x97, Mode::ZeroPageY, 0x42, 4),
+        ];
+        for &(opcode, mode, target, cycles) in CASES {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = 0xF0;
+            cpu.x = 0x3C;
+            cpu.y = 0x10;
+            cpu.status = CARRY | OVERFLOW | NEGATIVE | INTERRUPT | UNUSED;
+            bus.write(0x0200, opcode);
+            let pc = write_operand_for(&mut bus, mode, target, 0x3C, 0x10);
+            bus.write(target, 0xAA);
+            assert_eq!(cpu.step(&mut bus), Ok(cycles), "opcode {opcode:02X}");
+            assert_eq!(cpu.pc, pc, "opcode {opcode:02X}");
+            assert_eq!(bus.read(target), 0x30, "opcode {opcode:02X}");
+            assert_eq!(
+                (cpu.a, cpu.x, cpu.y),
+                (0xF0, 0x3C, 0x10),
+                "opcode {opcode:02X}"
+            );
+            assert_eq!(
+                cpu.status,
+                CARRY | OVERFLOW | NEGATIVE | INTERRUPT | UNUSED,
+                "opcode {opcode:02X}"
+            );
+        }
+    }
+
+    #[test]
+    fn unofficial_anc_alr_axs() {
+        // (opcode, a, imm, expected_a, expected C|Z|N|V; V starts set)
+        for (opcode, a, imm, expected_a, flags) in [
+            (0x0B, 0xFF, 0x80, 0x80, CARRY | NEGATIVE | OVERFLOW),
+            (0x2B, 0xFF, 0x7F, 0x7F, OVERFLOW),
+            (0x0B, 0xF0, 0x0F, 0x00, ZERO | OVERFLOW),
+        ] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = a;
+            cpu.status = INTERRUPT | UNUSED | OVERFLOW;
+            bus.write(0x0200, opcode);
+            bus.write(0x0201, imm);
+            assert_eq!(cpu.step(&mut bus), Ok(2), "opcode {opcode:02X}");
+            assert_eq!(cpu.pc, 0x0202, "opcode {opcode:02X}");
+            assert_eq!(cpu.a, expected_a, "opcode {opcode:02X}");
+            assert_eq!(
+                cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW),
+                flags,
+                "opcode {opcode:02X}"
+            );
+        }
+        // (imm, expected_a, expected C|Z|N|V)
+        for (imm, expected_a, flags) in [
+            (0x03, 0x01, CARRY | OVERFLOW),
+            (0x02, 0x01, OVERFLOW),
+            (0x01, 0x00, CARRY | ZERO | OVERFLOW),
+        ] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = 0xFF;
+            cpu.status = INTERRUPT | UNUSED | OVERFLOW;
+            bus.write(0x0200, 0x4B);
+            bus.write(0x0201, imm);
+            assert_eq!(cpu.step(&mut bus), Ok(2));
+            assert_eq!(cpu.a, expected_a);
+            assert_eq!(cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW), flags);
+        }
+        // (a, x, imm, carry_in, expected_x, expected C|Z|N|V; V starts set)
+        for (a, x, imm, carry_in, expected_x, flags) in [
+            (0xF0, 0x3C, 0x10, false, 0x20, CARRY | OVERFLOW),
+            (0xF0, 0x3C, 0x30, true, 0x00, CARRY | ZERO | OVERFLOW),
+            (0xF0, 0x3C, 0x30, false, 0x00, CARRY | ZERO | OVERFLOW),
+            (0xF0, 0x3C, 0x40, false, 0xF0, NEGATIVE | OVERFLOW),
+        ] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = a;
+            cpu.x = x;
+            cpu.y = 0x55;
+            cpu.status = INTERRUPT | UNUSED | OVERFLOW | if carry_in { CARRY } else { 0 };
+            bus.write(0x0200, 0xCB);
+            bus.write(0x0201, imm);
+            assert_eq!(cpu.step(&mut bus), Ok(2));
+            assert_eq!(cpu.pc, 0x0202);
+            assert_eq!(cpu.a, a);
+            assert_eq!(cpu.x, expected_x);
+            assert_eq!(cpu.y, 0x55);
+            assert_eq!(cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW), flags);
+        }
+    }
+
+    #[test]
+    fn unofficial_eb_is_sbc_immediate() {
+        for (a, imm, carry, expected_a, flags) in [
+            (0x40, 0x40, true, 0x00, CARRY | ZERO),
+            (0x40, 0x41, true, 0xFF, NEGATIVE),
+        ] {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = a;
+            cpu.status = INTERRUPT | UNUSED | if carry { CARRY } else { 0 };
+            bus.write(0x0200, 0xEB);
+            bus.write(0x0201, imm);
+            assert_eq!(cpu.step(&mut bus), Ok(2));
+            assert_eq!(cpu.pc, 0x0202);
+            assert_eq!(cpu.a, expected_a);
+            assert_eq!(cpu.status & (CARRY | ZERO | NEGATIVE | OVERFLOW), flags);
+        }
+    }
+
     #[test]
     fn unsupported_opcodes_are_errors() {
-        for opcode in [0x02, 0xEB] {
+        for opcode in [0x02, 0x8B] {
             let mut bus = Bus::new();
             let mut cpu = Cpu::new();
             cpu.pc = 0x0200;
