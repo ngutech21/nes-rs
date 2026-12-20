@@ -1109,7 +1109,29 @@ impl Cpu {
                 self.set_flag(DECIMAL, true);
                 2
             }
-            0xEA => 2,
+            // Unofficial NOPs: fetch the operand (and read the target, for
+            // side effects) but change no state.
+            0x1A | 0x3A | 0x5A | 0x7A | 0xDA | 0xFA | 0xEA => 2,
+            0x80 | 0x82 | 0x89 | 0xC2 | 0xE2 => {
+                let (_, _) = self.read_operand(bus, Mode::Immediate);
+                2
+            }
+            0x04 | 0x44 | 0x64 | 0x74 => {
+                let (_, _) = self.read_operand(bus, Mode::ZeroPage);
+                3
+            }
+            0x14 | 0x34 | 0x54 | 0xD4 | 0xF4 => {
+                let (_, _) = self.read_operand(bus, Mode::ZeroPageX);
+                4
+            }
+            0x0C => {
+                let (_, _) = self.read_operand(bus, Mode::Absolute);
+                4
+            }
+            0x1C | 0x3C | 0x5C | 0x7C | 0xDC | 0xFC => {
+                let (_, crossed) = self.read_operand(bus, Mode::AbsoluteX);
+                4 + u32::from(crossed)
+            }
             _ => {
                 self.pc = opcode_pc;
                 return Err(CpuError::UnsupportedOpcode(opcode));
@@ -1345,6 +1367,78 @@ mod tests {
         assert_eq!(cpu.pc, 0x0300);
         assert_eq!(cpu.step(&mut bus), Ok(2)); // NOP
         assert_eq!(cpu.step(&mut bus), Ok(7));
+    }
+
+    #[test]
+    fn unofficial_nops_fetch_operand_and_change_nothing() {
+        // (opcode, operand bytes, x, cycles, pc after)
+        const CASES: &[(u8, &[u8], u8, u32, u16)] = &[
+            (0x1A, &[], 0, 2, 0x0201),
+            (0x3A, &[], 0, 2, 0x0201),
+            (0x5A, &[], 0, 2, 0x0201),
+            (0x7A, &[], 0, 2, 0x0201),
+            (0xDA, &[], 0, 2, 0x0201),
+            (0xFA, &[], 0, 2, 0x0201),
+            (0x80, &[0xFF], 0, 2, 0x0202),
+            (0x82, &[0xFF], 0, 2, 0x0202),
+            (0x89, &[0xFF], 0, 2, 0x0202),
+            (0xC2, &[0xFF], 0, 2, 0x0202),
+            (0xE2, &[0xFF], 0, 2, 0x0202),
+            (0x04, &[0x42], 0, 3, 0x0202),
+            (0x44, &[0x42], 0, 3, 0x0202),
+            (0x64, &[0x42], 0, 3, 0x0202),
+            (0x74, &[0x42], 0, 3, 0x0202),
+            (0x14, &[0x42], 0x10, 4, 0x0202),
+            (0x34, &[0x42], 0x10, 4, 0x0202),
+            (0x54, &[0x42], 0x10, 4, 0x0202),
+            (0xD4, &[0x42], 0x10, 4, 0x0202),
+            (0xF4, &[0x42], 0x10, 4, 0x0202),
+            (0x0C, &[0x00, 0x03], 0, 4, 0x0203),
+            (0x1C, &[0x00, 0x03], 1, 4, 0x0203),
+            (0x3C, &[0x00, 0x03], 1, 4, 0x0203),
+            (0x5C, &[0x00, 0x03], 1, 4, 0x0203),
+            (0x7C, &[0x00, 0x03], 1, 4, 0x0203),
+            (0xDC, &[0x00, 0x03], 1, 4, 0x0203),
+            (0xFC, &[0x00, 0x03], 1, 4, 0x0203),
+            (0x1C, &[0xFF, 0x02], 1, 5, 0x0203),
+            (0x3C, &[0xFF, 0x02], 1, 5, 0x0203),
+            (0x5C, &[0xFF, 0x02], 1, 5, 0x0203),
+            (0x7C, &[0xFF, 0x02], 1, 5, 0x0203),
+            (0xDC, &[0xFF, 0x02], 1, 5, 0x0203),
+            (0xFC, &[0xFF, 0x02], 1, 5, 0x0203),
+        ];
+        for &(opcode, operands, x, cycles, pc) in CASES {
+            let mut bus = Bus::new();
+            let mut cpu = Cpu::new();
+            cpu.pc = 0x0200;
+            cpu.a = 0xAA;
+            cpu.x = x;
+            cpu.y = 0x55;
+            cpu.sp = 0xF9;
+            cpu.status = CARRY | OVERFLOW | NEGATIVE;
+            bus.write(0x0200, opcode);
+            for (offset, operand) in operands.iter().enumerate() {
+                bus.write(0x0201 + u16::try_from(offset).unwrap(), *operand);
+            }
+            for target in [0x0042_u16, 0x0052, 0x0300, 0x0301] {
+                bus.write(target, 0x77);
+            }
+            assert_eq!(cpu.step(&mut bus), Ok(cycles), "opcode {opcode:02X}");
+            assert_eq!(cpu.cycles, u64::from(cycles), "opcode {opcode:02X}");
+            assert_eq!(cpu.pc, pc, "opcode {opcode:02X}");
+            assert_eq!(
+                (cpu.a, cpu.x, cpu.y, cpu.sp, cpu.status),
+                (0xAA, x, 0x55, 0xF9, CARRY | OVERFLOW | NEGATIVE),
+                "opcode {opcode:02X}"
+            );
+            for target in [0x0042_u16, 0x0052, 0x0300, 0x0301] {
+                assert_eq!(
+                    bus.read(target),
+                    0x77,
+                    "opcode {opcode:02X} target {target:04X}"
+                );
+            }
+        }
     }
 
     #[test]
