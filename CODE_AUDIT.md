@@ -57,10 +57,10 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 
 ## Medium severity
 
-### M1. No interrupt-poll delay after `CLI`/`PLP`/`RTI` — Confirmed (timing)
+### M1. No interrupt-poll delay after `CLI`/`PLP`/`RTI` — Confirmed, fixed 2026-12-20 (`irq_poll_delay` set only when those instructions clear `I`, consumed by the next instruction; CLI/PLP/RTI tests added)
 `nes-core/src/cpu.rs:291-296` takes a pending IRQ immediately when `I` is cleared by `CLI`/`PLP`/`RTI` (`:1079-1082`, `:1038-1041`, `:1015-1019`). Hardware polls with the old `I`, so the next instruction runs first. Final registers often match (handler returns to next PC), which is why tests pass; side-effect order (e.g. a `$2002` read) differs. **Fix:** one-instruction `irq_poll_delay` flag. (`SEI` delay uncertain — treat as plausible.)
 
-### M2. Controller strobe-high reads are wrong — Confirmed
+### M2. Controller strobe-high reads are wrong — Confirmed, fixed 2026-12-20 (reload on every strobe-high write; strobe-high reads return live bit 0)
 `nes-core/src/input.rs:57-74`: latch reloads only on the rising edge, and reads while strobe is high return hardcoded `0x40`, ignoring live buttons. Hardware continuously reloads while strobe is 1 and bit 0 reflects current state. **Fix:** reload on every strobe-high write; return `0x40 | (buttons[player].0 & 1)` while high.
 
 ### M3. No dummy reads/writes (indexed, page-cross, RMW) — Confirmed (design limitation)
@@ -102,15 +102,15 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### M15. `$4017` effects applied synchronously; `$4003` timer reset partial — Uncertain
 `apu.rs:452-465`: hardware delays reset/quarter+half effects 3–4 cycles (quarter/half by one cycle). `apu.rs:404`: `$4003` resets only `phase`; whether the timer should also reload is unconfirmed. Normal games unaffected; Blargg timing tests may catch it.
 
-### M16. Examples panic on bad args/ROMs — Confirmed
+### M16. Examples panic on bad args/ROMs — Confirmed, fixed 2026-12-20 (all examples + CLI use `args_os`, guard missing args, and propagate read/load errors instead of `args[1]`/`expect`; `interrupts` bounds-checks the vector slice)
 `examples/debug_rom.rs:7`, `interrupts.rs:7`, `unknown.rs:165`, `trace.rs:8` use `args[1]` unchecked; most use `.expect("read ROM")`/`.expect("load ROM")`. `interrupts.rs:9-11` indexes `&rom[16..]` / `prg[prg.len() - 6]` without length checks. Note: workspace denies `unwrap_used` but not `expect_used`, so this is a runtime-panic issue, not a lint failure. **Fix:** match `verify.rs`/`test_rom.rs` arg handling and propagate errors. Also `env::args()` panics on non-UTF-8 paths in `src/main.rs:9` and all examples — use `args_os`.
 
 ---
 
 ## Low severity
 
-- **`nes-core/src/cpu.rs:239-245`** — `interrupt()` pushes live `status` without clearing `BREAK`. Unreachable today (no instruction sets `BREAK` in live status), latent if public `cpu.status` is mutated externally. Fix: `(self.status & !BREAK | UNUSED)`.
-- **`nes-core/src/cartridge.rs:279-286`** — `prg_ram_read/write` underflow (`addr - 0x6000`) for addresses below `$6000`. Safe via `Bus`, panics in debug via the public API. Use `wrapping_sub`.
+- **`nes-core/src/cpu.rs:239-245`** — `interrupt()` pushes live `status` without clearing `BREAK`. Fixed 2026-12-20 (`BREAK` masked off unless `break_flag`). Unreachable today (no instruction sets `BREAK` in live status), latent if public `cpu.status` is mutated externally. Fix: `(self.status & !BREAK | UNUSED)`.
+- **`nes-core/src/cartridge.rs:279-286`** — `prg_ram_read/write` underflow (`addr - 0x6000`) for addresses below `$6000`. Fixed 2026-12-20 (`wrapping_sub`). Safe via `Bus`, panics in debug via the public API. Use `wrapping_sub`.
 - **`nes-core/src/cartridge.rs:70-80, 84-107`** — NES 2.0 headers (flags7 bits 2–3 = `0b10`) are misread via bytes 4/5; unbounded `chr_pages` (up to 255) for MMC1. Fix: reject NES 2.0 explicitly, require power-of-two PRG/CHR page counts.
 - **`nes-core/src/ppu.rs:429-430, 484`** — `Y = 255` sprites never appear on line 0 (top = 256), and line 0 is never evaluated during pre-render. Uncertain hardware semantics (wrap vs off-screen); current tests set `Y = 0xFF` as "off-screen" and don't distinguish. Verify against a hardware-accurate ROM.
 - **`nes-core/src/bus.rs:117-123, 129-147`** — DMA parity derives after the write's own clock, so stepped vs direct `bus.write` may see 513 vs 514 cycles; `clock_dma` discards a leftover single cycle; a second `$4014` write overwrites an in-flight DMA. Harmless only if `Nes` always consumes DMA immediately. Uncertain.
