@@ -236,38 +236,45 @@ impl Cartridge {
         }
     }
 
+    // Physical CHR offset for an MMC1 address, honouring the 4 KB/8 KB
+    // mode. Applies to CHR-ROM and CHR-RAM alike (CHR-RAM is 8 KB, so it
+    // has two 4 KB banks or one 8 KB bank).
+    fn mmc1_chr_index(mmc1: Mmc1, chr_len: usize, addr: u16) -> usize {
+        if mmc1.control & 0x10 != 0 {
+            // Switchable 4 KB mode: chr0 → $0000, chr1 → $1000.
+            let banks = chr_len / 0x1000;
+            let reg = if addr & 0x1000 != 0 {
+                mmc1.chr1
+            } else {
+                mmc1.chr0
+            };
+            let bank = usize::from(reg) & (banks - 1);
+            bank * 0x1000 + (addr as usize & 0x0FFF)
+        } else {
+            // Switchable 8 KB mode: chr0 selects the pair, low bit ignored.
+            let banks = chr_len / 0x2000;
+            let bank = usize::from(mmc1.chr0 >> 1) & (banks - 1);
+            bank * 0x2000 + (addr as usize & 0x1FFF)
+        }
+    }
+
     #[must_use]
     pub fn chr_read(&self, addr: u16) -> u8 {
         match self.mapper {
             Mapper::Nrom => self.chr[(addr as usize & 0x1FFF) % self.chr.len()],
-            Mapper::Mmc1(mmc1) => {
-                if self.chr_ram {
-                    self.chr[(addr as usize & 0x1FFF) % self.chr.len()]
-                } else if mmc1.control & 0x10 != 0 {
-                    // Switchable 4 KB mode: chr0 → $0000, chr1 → $1000.
-                    let banks = self.chr.len() / 0x1000;
-                    let reg = if addr & 0x1000 != 0 {
-                        mmc1.chr1
-                    } else {
-                        mmc1.chr0
-                    };
-                    let bank = usize::from(reg) & (banks - 1);
-                    self.chr[bank * 0x1000 + (addr as usize & 0x0FFF)]
-                } else {
-                    // Switchable 8 KB mode: chr0 selects the pair, low bit ignored.
-                    let banks = self.chr.len() / 0x2000;
-                    let bank = usize::from(mmc1.chr0 >> 1) & (banks - 1);
-                    self.chr[bank * 0x2000 + (addr as usize & 0x1FFF)]
-                }
-            }
+            Mapper::Mmc1(mmc1) => self.chr[Self::mmc1_chr_index(mmc1, self.chr.len(), addr)],
         }
     }
 
     pub fn chr_write(&mut self, addr: u16, value: u8) {
-        if self.chr_ram {
-            let index = (addr as usize & 0x1FFF) % self.chr.len();
-            self.chr[index] = value;
+        if !self.chr_ram {
+            return;
         }
+        let index = match &self.mapper {
+            Mapper::Mmc1(mmc1) => Self::mmc1_chr_index(*mmc1, self.chr.len(), addr),
+            Mapper::Nrom => (addr as usize & 0x1FFF) % self.chr.len(),
+        };
+        self.chr[index] = value;
     }
 
     #[must_use]
@@ -558,6 +565,31 @@ mod tests {
         write_shift(&mut cart, 0x8000, 0x00);
         assert_eq!(cart.chr_read(0x0000), 2);
         assert_eq!(cart.chr_read(0x1000), 3);
+    }
+
+    #[test]
+    fn mmc1_chr_ram_uses_bank_selection_on_read_and_write() {
+        let mut cart = marked_mmc1_cart(4, 0); // CHR-RAM: 8 KB buffer.
+        assert!(cart.chr_ram);
+        // Default control $0C: 8 KB mode, chr0 = 0.
+        cart.chr_write(0x0000, 0xAA);
+        assert_eq!(cart.chr_read(0x0000), 0xAA);
+        assert_eq!(cart.chr_read(0x1000), 0x00);
+        // 4 KB mode, chr0 = 1, chr1 = 0: $0000 maps to physical bank 1
+        // and $1000 to physical bank 0.
+        write_shift(&mut cart, 0x8000, 0x10);
+        write_shift(&mut cart, 0xA000, 1);
+        write_shift(&mut cart, 0xC000, 0);
+        assert_eq!(cart.chr_read(0x0000), 0x00);
+        assert_eq!(cart.chr_read(0x1000), 0xAA);
+        // Writes follow the same mapping; the two banks do not alias.
+        cart.chr_write(0x0000, 0xBB);
+        assert_eq!(cart.chr_read(0x0000), 0xBB);
+        assert_eq!(cart.chr_read(0x1000), 0xAA);
+        // Back in 8 KB mode chr0 = 0 exposes both halves again.
+        write_shift(&mut cart, 0x8000, 0x00);
+        assert_eq!(cart.chr_read(0x0000), 0xAA);
+        assert_eq!(cart.chr_read(0x1000), 0xBB);
     }
 
     #[test]
