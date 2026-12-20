@@ -264,7 +264,7 @@ impl Triangle {
         } else if self.step < 16 {
             15 - self.step
         } else {
-            self.step - 15
+            self.step - 16
         }
     }
 }
@@ -778,6 +778,30 @@ mod tests {
         apu.clock(32 * 2);
         assert_eq!(apu.triangle.step, 2);
         assert_eq!(apu.triangle.level(), 13);
+    }
+
+    #[test]
+    fn triangle_walks_full_32_step_sequence_with_duplicated_extremes() {
+        let mut apu = Apu::new();
+        apu.write_reg(0x4008, 0xFF);
+        apu.write_reg(0x400B, 0xF8);
+        apu.quarter_frame();
+        apu.write_reg(0x400A, 0x01);
+        assert_eq!((apu.triangle.step, apu.triangle.level()), (0, 15));
+        // Period 1: each step advance takes two CPU cycles.
+        let expected = [
+            14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, // steps 1..=15
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, // steps 16..=31
+        ];
+        for (step, level) in expected.into_iter().enumerate() {
+            apu.clock(2);
+            assert_eq!(
+                (apu.triangle.step, apu.triangle.level()),
+                (u8::try_from(step + 1).unwrap(), level)
+            );
+        }
+        apu.clock(2);
+        assert_eq!((apu.triangle.step, apu.triangle.level()), (0, 15));
     }
 
     #[test]
