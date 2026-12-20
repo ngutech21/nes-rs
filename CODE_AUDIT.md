@@ -47,7 +47,7 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### H7. MMC1 CHR-RAM banking is ignored on read and write — Confirmed, fixed 2026-12-20 (shared `mmc1_chr_index` for read and write)
 `nes-core/src/cartridge.rs:236-237` and `:258-263`: the `chr_ram` branches index the 8 KB buffer linearly (`addr & 0x1FFF`), never applying the 4 KB/8 KB bank selection that the CHR-ROM branches do. Changing `chr0`/`chr1` has no effect; writes land in the wrong physical bank. **Fix:** apply the same bank selection in both `chr_ram` branches, using current `chr0`/`chr1` and Control CHR-mode bit.
 
-### H8. One failed `render()` kills the web rAF loop forever — Confirmed
+### H8. One failed `render()` kills the web rAF loop forever — Confirmed, fixed 2026-12-20 (loop body in `try/catch`, `requestAnimationFrame` in `finally`, samples drained and error shown in hint on failure)
 `web/main.js:69-84`: `requestAnimationFrame(loop)` is only reached after the `while` loop. If `emulator.render()` throws (unsupported opcode via `run_frame()`, canvas failure), the exception escapes and no frame is ever scheduled — silent freeze, no error surfaced. **Fix:** `try/catch` with `requestAnimationFrame` in `finally`, surface the error in the hint/LED, drain `audio_samples()` on partial failure.
 
 ### H9. DMC channel completely absent — Confirmed, documented limitation

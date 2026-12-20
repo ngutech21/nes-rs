@@ -67,20 +67,30 @@ document.getElementById('rom').addEventListener('change', async (event) => {
   if (running) return;
   running = true;
   const loop = () => {
-    if (powerOn) {
-      // Chrome suspends contexts created without a gesture; resume heals on the first real click
-      if (audio.ctx.state === 'suspended') audio.ctx.resume();
-      // Run whole frames until the ring is full again, so emulation is paced by
-      // the audio clock rather than the display refresh. This removes pitch
-      // drift and dropouts on high-refresh or throttled displays.
-      let frames = 0;
-      while (audio.count < TARGET_FILL && frames < MAX_FRAMES) {
-        emulator.render(canvas);
-        audio.push(emulator.audio_samples());
-        frames += 1;
+    try {
+      if (powerOn) {
+        // Chrome suspends contexts created without a gesture; resume heals on the first real click
+        if (audio.ctx.state === 'suspended') audio.ctx.resume();
+        // Run whole frames until the ring is full again, so emulation is paced by
+        // the audio clock rather than the display refresh. This removes pitch
+        // drift and dropouts on high-refresh or throttled displays.
+        let frames = 0;
+        while (audio.count < TARGET_FILL && frames < MAX_FRAMES) {
+          emulator.render(canvas);
+          audio.push(emulator.audio_samples());
+          frames += 1;
+        }
       }
+    } catch (error) {
+      // A failed frame must not kill the loop: drop any stranded samples and
+      // surface the error instead of freezing silently.
+      try { emulator.audio_samples(); } catch { /* keep the loop alive */ }
+      document.getElementById('cart-hint').textContent =
+        `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+      led.classList.remove('on');
+    } finally {
+      requestAnimationFrame(loop);
     }
-    requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 });
