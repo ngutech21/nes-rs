@@ -292,11 +292,11 @@ impl Cartridge {
 
     #[must_use]
     pub const fn prg_ram_read(&self, addr: u16) -> u8 {
-        self.prg_ram[(addr as usize - 0x6000) & 0x1FFF]
+        self.prg_ram[(addr.wrapping_sub(0x6000) as usize) & 0x1FFF]
     }
 
     pub const fn prg_ram_write(&mut self, addr: u16, value: u8) {
-        let index = (addr as usize - 0x6000) & 0x1FFF;
+        let index = (addr.wrapping_sub(0x6000) as usize) & 0x1FFF;
         self.prg_ram[index] = value;
     }
 }
@@ -617,6 +617,14 @@ mod tests {
             write_shift(&mut cart, 0x8000, value);
             assert_eq!(cart.mirroring(), expected, "arrangement {value}");
         }
+    }
+
+    #[test]
+    fn prg_ram_below_window_wraps_instead_of_underflowing() {
+        let mut cart = Cartridge::empty();
+        cart.prg_ram_write(0x0000, 0x42); // wraps to the same cell as $6000
+        assert_eq!(cart.prg_ram_read(0x6000), 0x42);
+        assert_eq!(cart.prg_ram_read(0x0000), 0x42);
     }
 
     #[test]
