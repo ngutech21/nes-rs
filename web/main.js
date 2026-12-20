@@ -58,9 +58,19 @@ function startAudio() {
 document.getElementById('rom').addEventListener('change', async (event) => {
   const file = event.target.files[0];
   if (!file) return;
-  lastRom = new Uint8Array(await file.arrayBuffer());
+  let bytes;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+    emulator.load_rom(bytes);
+  } catch (error) {
+    // Keep the previous lastRom: the emulator still holds the last good ROM.
+    event.target.value = '';
+    document.getElementById('cart-hint').textContent =
+      `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+    return;
+  }
+  lastRom = bytes;
   document.getElementById('cart-hint').textContent = file.name;
-  emulator.load_rom(lastRom);
   led.classList.toggle('on', powerOn);
   startAudio();
   audio.ctx.resume();

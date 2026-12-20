@@ -75,7 +75,7 @@ Deep dive (verified 2026-12-20): `step` is `(step + 1) & 31` in `tick()` (`:254`
 ### M6. Held keys stick on window blur / tab switch — Confirmed
 `web/main.js:117-128`: only `keydown`/`keyup` on `window`; no `blur`/`visibilitychange` handler. A `keyup` delivered to another app leaves the bit set in Rust and the pad visual `.on`. **Fix:** release all known codes on `blur`/`visibilitychange` (needs a `release_all()` export, also for M10).
 
-### M7. Invalid ROM poisons `lastRom` and the UI — Confirmed
+### M7. Invalid ROM poisons `lastRom` and the UI — Confirmed, fixed 2026-12-20 (load into a local first; `lastRom`/hint set only on success, input cleared and error shown on failure)
 `web/main.js:58-66`: `lastRom` and the cart hint are set *before* `emulator.load_rom(lastRom)`, which throws uncaught for a bad header/mapper. RESET then retries the same bytes forever; `event.target.value` is never cleared, so re-picking the same file fires no `change`. **Fix:** load first, set state only on success, clear the input, show an error.
 
 ### M8. Audio is unipolar (DC offset) and the lowpass resets every frame — Confirmed
