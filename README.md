@@ -50,13 +50,13 @@ deterministic hash of each frame. ROMs must be iNES mapper 0 or 1.
 ## Run in the browser
 
 ```sh
-just web-serve
+just run-web
 ```
 
 Builds the wasm bundle into `web/pkg` and serves it at <http://localhost:8080>.
 Pick a `.nes` file and play.
 
-Controls: arrows/WASD move · `Z` = A · `X` = B · `Enter` = start · `Shift` = select.
+Controls: arrows/WASD move · `Z`/`Space` = A · `X` = B · `Enter` = start · `Shift` = select.
 
 Note: `--no-opt` is required because the currently installed `wasm-opt` cannot
 parse the emitted wasm; the bundle is ~80 KB unoptimized.
@@ -64,7 +64,7 @@ parse the emitted wasm; the bundle is ~80 KB unoptimized.
 ## Develop
 
 ```sh
-cargo test --workspace     # 73 tests: unit tests, ROM integrations, golden hashes
+cargo test --workspace     # tests: unit tests, ROM integrations, golden hashes
 just final-check           # fmt + clippy + tests
 just test-web              # browser smoke tests (builds the WASM bundle first)
 ```
@@ -84,7 +84,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 - Mapper 0 (NROM) and 1 (MMC1) cartridges only; other mappers are rejected at load.
 - Undocumented opcodes are out of scope (strict stepping rejects them).
-- No DMC channel and no audio output in the browser yet.
+- No DMC channel yet.
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
 
 Roadmap and design notes: [PLAN.md](PLAN.md).
