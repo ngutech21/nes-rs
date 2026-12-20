@@ -55,7 +55,8 @@ impl Input {
     }
 
     pub fn write_strobe(&mut self, value: bool) {
-        if value && !self.strobe {
+        if value {
+            // Hardware reloads continuously while strobe is high.
             for (index, buttons) in self.buttons.iter().enumerate() {
                 self.shift[index] = buttons.0;
                 self.bit[index] = 0;
@@ -70,7 +71,7 @@ impl Input {
 
     pub(crate) fn read_player(&mut self, player: usize) -> u8 {
         if self.strobe {
-            return 0x40;
+            return 0x40 | (self.buttons[player].0 & 1);
         }
         let bit = if self.bit[player] < 8 {
             (self.shift[player] >> self.bit[player]) & 1
@@ -100,6 +101,34 @@ mod tests {
         input.write_strobe(false);
         let bits: Vec<u8> = (0..8).map(|_| input.read() & 1).collect();
         assert_eq!(bits, vec![1, 0, 0, 1, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn strobe_high_reads_reflect_live_buttons() {
+        let mut input = Input::new();
+        input.write_strobe(true);
+        assert_eq!(input.read() & 1, 0);
+        input.set_buttons(0, Buttons::A);
+        assert_eq!(input.read() & 1, 1);
+        input.set_buttons(0, Buttons::B); // bit 0 clear
+        assert_eq!(input.read() & 1, 0);
+        input.set_buttons(0, Buttons::A | Buttons::RIGHT);
+        assert_eq!(input.read() & 1, 1);
+    }
+
+    #[test]
+    fn repeated_strobe_high_writes_reload_shift_register() {
+        let mut input = Input::new();
+        input.set_buttons(0, Buttons::A);
+        input.write_strobe(true);
+        input.set_buttons(0, Buttons::RIGHT);
+        input.write_strobe(true); // still high: reload, not a no-op
+        input.write_strobe(false);
+        assert_eq!(input.read() & 1, 0); // A no longer latched
+        for _ in 0..6 {
+            input.read();
+        }
+        assert_eq!(input.read() & 1, 1); // RIGHT, bit 7
     }
 
     #[test]
