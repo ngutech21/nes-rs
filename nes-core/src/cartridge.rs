@@ -62,7 +62,42 @@ impl Cartridge {
         }
     }
 
-    /// Parses an iNES image.
+    /// Decodes NES 2.0 PRG/CHR page counts: bytes 4-5 extended by byte 9's
+    /// nibbles into 12-bit counts.
+    ///
+    /// # Errors
+    /// Returns an error for a console type or CPU/PPU timing other than
+    /// plain NTSC NES, or for exponent-multiplier sizes.
+    fn nes2_sizes(data: &[u8], flags7: u8) -> Result<(usize, usize), CartridgeError> {
+        // Console type (flags7 bits 0-1) and CPU/PPU timing (byte 12)
+        // other than plain NTSC NES are not emulated.
+        if flags7 & 0x03 != 0 {
+            return Err(CartridgeError(
+                "NES 2.0 console types other than NES/Famicom are not supported".into(),
+            ));
+        }
+        if data[12] != 0 && data[12] != 2 {
+            return Err(CartridgeError(
+                "only NTSC (or multi-region) NES 2.0 timing is supported".into(),
+            ));
+        }
+        let prg_msb = data[9] & 0x0F;
+        let chr_msb = data[9] >> 4;
+        // A $F nibble selects exponent-multiplier notation, which only
+        // encodes sizes beyond the 12-bit range (over 62 MB PRG) and so
+        // can never satisfy the mapper size limits in `from_ines`.
+        if prg_msb == 0x0F || chr_msb == 0x0F {
+            return Err(CartridgeError(
+                "NES 2.0 exponent-multiplier ROM sizes are not supported".into(),
+            ));
+        }
+        Ok((
+            usize::from(data[4]) | (usize::from(prg_msb) << 8),
+            usize::from(data[5]) | (usize::from(chr_msb) << 8),
+        ))
+    }
+
+    /// Parses an iNES or NES 2.0 image.
     ///
     /// # Errors
     /// Returns an error for an invalid header, unsupported mapper, or truncated ROM.
@@ -70,16 +105,27 @@ impl Cartridge {
         if data.len() < 16 || data[0..4] != [b'N', b'E', b'S', 0x1A] {
             return Err(CartridgeError("not an iNES ROM".into()));
         }
-        let prg_pages = data[4] as usize;
-        let chr_pages = data[5] as usize;
         let flags6 = data[6];
         let flags7 = data[7];
-        // NES 2.0 (flags7 bits 2-3 = 0b10) stores PRG/CHR sizes in bytes
-        // 9-10, not 4-5; reject it rather than mistranslating sizes.
-        if flags7 & 0x0C == 0x08 {
-            return Err(CartridgeError("NES 2.0 headers are not supported".into()));
-        }
-        let mapper = (flags6 >> 4) | (flags7 & 0xF0);
+        // NES 2.0 (flags7 bits 2-3 = 0b10) extends the sizes in bytes 4-5
+        // with byte 9's nibbles (12-bit page counts) and the mapper with
+        // byte 8's low nibble. Bytes 0-7 otherwise mean the same as iNES,
+        // so dumps such as Super Mario Bros. (World) and Tetris (USA),
+        // whose byte 9 is 0, parse exactly like their iNES equivalents.
+        let nes2 = flags7 & 0x0C == 0x08;
+        let (prg_pages, chr_pages) = if nes2 {
+            Self::nes2_sizes(data, flags7)?
+        } else {
+            (usize::from(data[4]), usize::from(data[5]))
+        };
+        // Submappers (byte 8 high nibble) do not distinguish mappers 0/1.
+        let mapper = usize::from(flags6 >> 4)
+            | usize::from(flags7 & 0xF0)
+            | if nes2 {
+                usize::from(data[8] & 0x0F) << 8
+            } else {
+                0
+            };
         if mapper > 1 {
             return Err(CartridgeError(format!("unsupported mapper {mapper}")));
         }
@@ -453,14 +499,65 @@ mod tests {
     }
 
     #[test]
-    fn rejects_nes_2_0_headers() {
-        // flags7 bits 2-3 = 0b10 marks NES 2.0, whose size fields live in
-        // bytes 9-10, so the iNES sizes in bytes 4-5 must not be trusted.
-        for flags6 in [0, 0x10] {
-            let mut data = rom(flags6, 2, 2);
+    fn accepts_nes_2_0_headers_with_ines_compatible_sizes() {
+        // Super Mario Bros. (World) shape: mapper 0, 2 PRG + 1 CHR page,
+        // vertical mirroring, byte 9 = 0, byte 15 = standard controllers.
+        let mut smb = rom(0x01, 2, 1);
+        smb[7] = 0x08;
+        smb[15] = 0x01;
+        smb[16] = 0x42;
+        smb[16 + 0x4000] = 0x43; // first byte of the second 16 KB PRG page
+        smb[16 + 0x8000] = 0x99; // first CHR byte: two 16 KB PRG pages precede it
+        let cart = Cartridge::from_ines(&smb).unwrap();
+        assert_eq!(cart.mirroring(), Mirroring::Vertical);
+        assert_eq!(cart.prg_read(0x8000), 0x42);
+        assert_eq!(cart.prg_read(0xC000), 0x43);
+        assert_eq!(cart.chr_read(0), 0x99);
+        // Tetris (USA) shape: mapper 1, 2 PRG + 2 CHR pages, submapper 5.
+        let mut tetris = rom(0x10, 2, 2);
+        tetris[7] = 0x08;
+        tetris[8] = 0x50;
+        assert!(Cartridge::from_ines(&tetris).is_ok());
+    }
+
+    #[test]
+    fn nes_2_0_sizes_use_byte_9_nibbles() {
+        // A non-zero byte 9 nibble extends the page count past 255, which
+        // no supported mapper allows; the header must not be read as
+        // the byte 4/5 values alone.
+        let mut prg = rom(0, 0, 1);
+        prg[7] = 0x08;
+        prg[9] = 0x01; // 256 PRG pages
+        assert!(Cartridge::from_ines(&prg).is_err());
+        let mut chr = rom(0, 1, 0);
+        chr[7] = 0x08;
+        chr[9] = 0x10; // 256 CHR pages
+        assert!(Cartridge::from_ines(&chr).is_err());
+        // Exponent-multiplier notation is out of range for mappers 0/1.
+        for byte9 in [0x0F, 0xF0] {
+            let mut data = rom(0, 1, 1);
             data[7] = 0x08;
+            data[9] = byte9;
             assert!(Cartridge::from_ines(&data).is_err());
         }
+    }
+
+    #[test]
+    fn rejects_unsupported_nes_2_0_features() {
+        // Vs. System console type.
+        let mut vs = rom(0, 1, 1);
+        vs[7] = 0x09;
+        assert!(Cartridge::from_ines(&vs).is_err());
+        // PAL timing.
+        let mut pal = rom(0, 1, 1);
+        pal[7] = 0x08;
+        pal[12] = 0x01;
+        assert!(Cartridge::from_ines(&pal).is_err());
+        // Mapper high bits in byte 8 (mapper 256).
+        let mut mapper = rom(0, 1, 1);
+        mapper[7] = 0x08;
+        mapper[8] = 0x01;
+        assert!(Cartridge::from_ines(&mapper).is_err());
     }
 
     #[test]
