@@ -73,7 +73,10 @@ impl Nes {
         self.bus.clock_dma(dma_cycles);
         let total = cycles + dma_cycles;
         self.poll_nmi();
-        if self.bus.apu.irq_asserted() || self.bus.cartridge.mmc5_irq_asserted() {
+        if self.bus.apu.irq_asserted()
+            || self.bus.cartridge.mmc5_irq_asserted()
+            || self.bus.cartridge.mmc3_irq_asserted()
+        {
             self.cpu.request_irq();
         } else {
             self.cpu.clear_irq();

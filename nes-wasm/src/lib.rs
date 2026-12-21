@@ -33,7 +33,7 @@ impl Emulator {
         }
     }
 
-    /// Loads an iNES ROM (mappers 0, 1, and 5).
+    /// Loads an iNES ROM (mappers 0, 1, 4, and 5).
     ///
     /// # Errors
     /// Returns a JS error string for an invalid header or unsupported mapper.

@@ -7,9 +7,9 @@ CLI that renders frames and prints deterministic hashes, and a WebAssembly
 frontend that runs the same core in the browser.
 
 Built to a strict compatibility target — 6502 opcodes including stable
-unofficial opcodes (236 of 256), iNES mappers 0/1 (NROM, MMC1) and 5 (MMC5,
-Phase 1), NTSC timing — with every behavior covered by test ROMs and golden
-frame hashes.
+unofficial opcodes (236 of 256), iNES mappers 0/1 (NROM, MMC1), 4 (MMC3,
+Phase 1), and 5 (MMC5, Phase 1), NTSC timing — with every behavior covered
+by test ROMs and golden frame hashes.
 
 ## Status
 
@@ -19,7 +19,7 @@ frame hashes.
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
 | Audio | APU pulse, triangle, noise, DMC + frame sequencer with an audio-rate sample queue; browser playback via WASM |
-| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no extended-attribute or vertical-split rendering, or MMC5 audio) |
+| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 4 (MMC3 Phase 1: banking, mirroring, once-per-scanline IRQ approximation), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no extended-attribute or vertical-split rendering, or MMC5 audio) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
@@ -47,7 +47,7 @@ cargo run --release --bin nes-rs -- <rom.nes> [frames]
 ```
 
 Runs the requested number of frames (default 1) and prints dimensions plus a
-deterministic hash of each frame. ROMs must be iNES mapper 0, 1, or 5.
+deterministic hash of each frame. ROMs must be iNES mapper 0, 1, 4, or 5.
 
 ## Run in the browser
 
@@ -84,7 +84,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 ## Limitations
 
-- Mapper 0 (NROM), 1 (MMC1), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
+- Mapper 0 (NROM), 1 (MMC1), 4 (MMC3 Phase 1: no accurate A12 IRQ timing, `$A001` PRG RAM protect, or chip/board variants), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
 - Only KIL and unstable unofficial opcodes (ARR, XAA, AHX, TAS, SHX, SHY, LAS) are rejected; all 236 stable unofficial opcodes are implemented.
 - DMC DMA stalls and read conflicts are not modelled (no CPU stall on sample-byte fetches).
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).

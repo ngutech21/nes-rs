@@ -178,13 +178,16 @@ impl Bus {
                 if self.ppu.take_nmi() {
                     self.nmi_sampled = true;
                 }
-                // shortcut: MMC5 scanline detection at dot 4 while rendering,
-                // instead of hardware's PPU nametable-read detection;
-                // upgrade if rendering toggled mid-frame drifts.
+                // shortcut: MMC5/MMC3 scanline detection at dot 4 while
+                // rendering, instead of hardware's PPU nametable-read
+                // detection (MMC5) or filtered A12 rising edge (MMC3);
+                // upgrade if rendering toggled mid-frame drifts or MMC3
+                // IRQs mis-time against swapped pattern tables.
                 if self.ppu.dot() == 4 && (self.ppu.scanline() < 241 || self.ppu.scanline() == 261)
                 {
                     if self.ppu.is_rendering() {
                         self.cartridge.mmc5_scanline();
+                        self.cartridge.mmc3_scanline();
                     } else {
                         self.cartridge.mmc5_clear_frame();
                     }
