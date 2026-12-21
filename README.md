@@ -25,7 +25,7 @@ frame hashes.
 ## Repository layout
 
 ```
-nes-rs/            workspace root — CLI binary (`cargo run -- <rom.nes> [frames]`)
+nes-rs/            workspace root — CLI binary (`cargo run --bin nes-rs -- <rom.nes> [frames]`)
 nes-core/          nes_core — the headless emulator library (zero dependencies)
 nes-core/roms/     test ROMs and fixtures
 nes-wasm/          nes_wasm — wasm-bindgen adapter
@@ -43,7 +43,7 @@ examples/          diagnostic tools (trace, dump_frame, test_rom, ...)
 ## Run the CLI
 
 ```sh
-cargo run --release -- <rom.nes> [frames]
+cargo run --release --bin nes-rs -- <rom.nes> [frames]
 ```
 
 Runs the requested number of frames (default 1) and prints dimensions plus a

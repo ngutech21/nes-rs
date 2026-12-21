@@ -1,6 +1,16 @@
-import init, { Emulator } from './pkg/nes_wasm.js';
-
-await init();
+let init;
+let Emulator;
+try {
+  ({ default: init, Emulator } = await import('./pkg/nes_wasm.js'));
+  await init();
+} catch (error) {
+  const status = document.getElementById('cart-status');
+  if (status) {
+    status.textContent = `WASM LOAD ERROR: ${error instanceof Error ? error.message : String(error)}`;
+    status.classList.add('error');
+  }
+  throw error;
+}
 
 const canvas = document.getElementById('screen');
 const emulator = new Emulator();
@@ -40,8 +50,9 @@ let audio = null;
 
 function startAudio() {
   if (audio) return;
-  // Match the APU's 44.1 kHz rate so playback neither drifts nor starves the
-  // ring; the browser resamples to the device rate if it differs.
+  // Request the APU's 44.1 kHz rate; browsers may ignore it and run at
+  // another rate, so push() resamples to ctx.sampleRate instead of trusting
+  // the request (otherwise playback pitches and ring pacing drift).
   const ctx = new AudioContext({ sampleRate: 44100 });
   const processor = ctx.createScriptProcessor(2048, 0, 1);
   const ring = new Float32Array(RING_SIZE);
@@ -65,11 +76,24 @@ function startAudio() {
       return count;
     },
     push(samples) {
-      for (const value of samples) {
-        if (count === RING_SIZE) break; // full: drop the rest of this frame
+      const write = (value) => {
+        if (count === RING_SIZE) return false; // full: drop the rest of this frame
         ring[head] = value;
         head = (head + 1) % RING_SIZE;
         count += 1;
+        return true;
+      };
+      const ratio = ctx.sampleRate / 44100;
+      if (ratio === 1) {
+        for (const value of samples) if (!write(value)) break;
+        return;
+      }
+      // Linear-resample the 44.1 kHz APU samples to the context rate.
+      for (let i = 0; i < Math.round(samples.length * ratio); i += 1) {
+        const src = i / ratio;
+        const lo = Math.floor(src);
+        const hi = Math.min(lo + 1, samples.length - 1);
+        if (!write(samples[lo] + (samples[hi] - samples[lo]) * (src - lo))) break;
       }
     },
     clear() {

@@ -104,7 +104,7 @@ Browser interoperability reference: [wasm-bindgen `web-sys` guide](https://wasm-
 
 ## Verification
 
-Current status: `just final-check` passes with 59 unit tests (including 14 APU tests), 16 official-opcode CPU ROMs, and 8 PPU integration tests.
+Current status: `just final-check` passes with 139 tests (115 core unit including 23 APU tests, 9 wasm unit, 15 ROM integration), covering 16 official-opcode CPU ROMs and 8 PPU integration tests.
 
 - [x] Unit tests for CPU flags, addressing, memory mirroring, and iNES parsing.
 - [x] Official-opcode-only CPU instruction-test ROM coverage: 16 mapper-0 Blargg v5 singles.

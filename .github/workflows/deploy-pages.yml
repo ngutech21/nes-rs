@@ -25,7 +25,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install just and wasm-pack
-        run: cargo install just wasm-pack
+        run: cargo install --locked just@1.60.0 && cargo install --locked wasm-pack@0.13.1
       - name: Build web bundle
         run: just build-web
       # Stage only the runtime files so web/test/ is not published.
