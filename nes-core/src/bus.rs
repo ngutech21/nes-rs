@@ -60,9 +60,17 @@ impl Bus {
 
     pub fn finish_cpu_step(&mut self, cycles: u32) {
         self.cpu_timing = false;
+        debug_assert!(self.cpu_access_cycles <= cycles);
         let remaining = cycles.saturating_sub(self.cpu_access_cycles);
         self.cpu_access_cycles = 0;
         self.clock(remaining);
+    }
+
+    /// Ends timing for an aborted instruction (e.g. unsupported opcode),
+    /// which has no declared cycle count to clock a remainder from.
+    pub const fn abort_cpu_step(&mut self) {
+        self.cpu_timing = false;
+        self.cpu_access_cycles = 0;
     }
 
     fn cpu_access(&mut self) {

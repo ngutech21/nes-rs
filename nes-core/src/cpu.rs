@@ -5,12 +5,15 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CpuError {
     UnsupportedOpcode(u8),
+    /// The PPU did not signal a ready frame within the step budget.
+    FrameNotReady,
 }
 
 impl fmt::Display for CpuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedOpcode(opcode) => write!(f, "unsupported opcode 0x{opcode:02X}"),
+            Self::FrameNotReady => write!(f, "PPU did not produce a frame within the step budget"),
         }
     }
 }

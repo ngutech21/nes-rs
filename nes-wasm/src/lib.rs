@@ -2,7 +2,7 @@
 use js_sys::Int16Array;
 use nes_core::Nes;
 use nes_core::input::Buttons;
-use nes_core::ppu::Frame;
+use nes_core::ppu::{self, Frame};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
@@ -13,6 +13,9 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 pub struct Emulator {
     nes: Nes,
     buttons: u8,
+    /// Held state per `KEY_CODES` entry, so aliased codes (e.g. `ArrowUp`
+    /// and `KeyW`) do not clear each other's bit on release.
+    held: [bool; KEY_CODES.len()],
     /// One-pole lowpass state, carried across `audio_samples` calls.
     smooth: f32,
 }
@@ -25,6 +28,7 @@ impl Emulator {
         Self {
             nes: Nes::new(),
             buttons: 0,
+            held: [false; KEY_CODES.len()],
             smooth: -HALF_SCALE, // centred zero level, not the i16 midpoint
         }
     }
@@ -48,15 +52,29 @@ impl Emulator {
     /// Returns a JS error when the frame fails, the canvas has no 2d context,
     /// or the frame dimensions do not fit an image.
     pub fn render(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
-        let frame = self
-            .nes
-            .run_frame()
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        // Validate the destination before running a frame, so a bad canvas
+        // does not lose a frame and strand its APU samples.
         let context = canvas
             .get_context("2d")?
             .ok_or_else(|| JsValue::from_str("canvas has no 2d context"))?
             .dyn_into::<CanvasRenderingContext2d>()
             .map_err(|_| JsValue::from_str("canvas has no 2d context"))?;
+        if usize::try_from(canvas.width())
+            .map_err(|_| JsValue::from_str("canvas width too large"))?
+            != ppu::WIDTH
+            || usize::try_from(canvas.height())
+                .map_err(|_| JsValue::from_str("canvas height too large"))?
+                != ppu::HEIGHT
+        {
+            return Err(JsValue::from_str("canvas dimensions do not match frame"));
+        }
+        let frame = self
+            .nes
+            .run_frame()
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        if frame.width != ppu::WIDTH || frame.height != ppu::HEIGHT {
+            return Err(JsValue::from_str("frame dimensions do not match canvas"));
+        }
         let image = ImageData::new_with_u8_clamped_array_and_sh(
             Clamped(&to_rgba(&frame)),
             u32::try_from(frame.width).map_err(|_| JsValue::from_str("frame width too large"))?,
@@ -85,21 +103,53 @@ impl Emulator {
 
     /// Applies a `KeyboardEvent` `code` to player 1. Unknown codes are ignored.
     pub fn press(&mut self, code: &str, pressed: bool) {
-        if let Some(bit) = key_bit(code) {
-            if pressed {
-                self.buttons |= bit;
-            } else {
-                self.buttons &= !bit;
-            }
-            self.nes.set_controller(0, Buttons(self.buttons));
-        }
+        let Some(index) = code_index(code) else {
+            return;
+        };
+        self.held[index] = pressed;
+        self.buttons = KEY_CODES
+            .iter()
+            .zip(self.held.iter())
+            .filter(|(_, held)| **held)
+            .filter_map(|(&code, _)| key_bit(code))
+            .fold(0, |mask, bit| mask | bit);
+        self.nes.set_controller(0, Buttons(self.buttons));
+    }
+
+    /// Releases every held key, e.g. when the window loses focus.
+    pub fn release_all(&mut self) {
+        self.held.fill(false);
+        self.buttons = 0;
+        self.nes.set_controller(0, Buttons(0));
     }
 }
+
+/// Known `KeyboardEvent` codes, in `held` array order.
+const KEY_CODES: [&str; 14] = [
+    "ArrowUp",
+    "KeyW",
+    "ArrowDown",
+    "KeyS",
+    "ArrowLeft",
+    "KeyA",
+    "ArrowRight",
+    "KeyD",
+    "KeyZ",
+    "Space",
+    "KeyX",
+    "Enter",
+    "ShiftLeft",
+    "ShiftRight",
+];
 
 impl Default for Emulator {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn code_index(code: &str) -> Option<usize> {
+    KEY_CODES.iter().position(|&known| known == code)
 }
 
 /// Maps a `KeyboardEvent` `code` to a controller bit.
@@ -122,6 +172,7 @@ fn key_bit(code: &str) -> Option<u8> {
 
 /// Expands the `RGB24` framebuffer to RGBA for `ImageData`.
 fn to_rgba(frame: &Frame) -> Vec<u8> {
+    debug_assert_eq!(frame.rgb.len(), frame.width * frame.height * 3);
     let mut rgba = vec![0u8; frame.width * frame.height * 4];
     for (source, destination) in frame
         .rgb
@@ -195,6 +246,26 @@ mod tests {
         assert_eq!(emulator.buttons(), Buttons::A.0 | Buttons::RIGHT.0);
         emulator.press("KeyZ", false);
         assert_eq!(emulator.buttons(), Buttons::RIGHT.0);
+    }
+
+    #[test]
+    fn aliased_keys_release_independently() {
+        let mut emulator = Emulator::new();
+        emulator.press("ArrowUp", true);
+        emulator.press("KeyW", true);
+        emulator.press("KeyW", false);
+        assert_eq!(emulator.buttons(), Buttons::UP.0);
+        emulator.press("ArrowUp", false);
+        assert_eq!(emulator.buttons(), 0);
+    }
+
+    #[test]
+    fn release_all_clears_held_keys() {
+        let mut emulator = Emulator::new();
+        emulator.press("ArrowUp", true);
+        emulator.press("Space", true);
+        emulator.release_all();
+        assert_eq!(emulator.buttons(), 0);
     }
 
     #[test]

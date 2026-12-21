@@ -4,6 +4,8 @@ use crate::cpu::{Cpu, CpuError, RESET_CYCLES};
 use crate::input::Buttons;
 use crate::ppu::Frame;
 
+const MAX_STEPS_PER_FRAME: usize = 60_000;
+
 pub struct Nes {
     pub cpu: Cpu,
     pub bus: Bus,
@@ -62,7 +64,7 @@ impl Nes {
         let cycles = match self.cpu.step(&mut self.bus) {
             Ok(cycles) => cycles,
             Err(error) => {
-                self.bus.finish_cpu_step(0);
+                self.bus.abort_cpu_step();
                 return Err(error);
             }
         };
@@ -81,24 +83,31 @@ impl Nes {
 
     /// Runs instructions until a complete frame is available.
     ///
-    /// # Errors
-    /// Returns an error if the CPU encounters an unsupported opcode.
+    /// A frame is 262 scanlines × 341 dots = 89,342 dots, or about 29,781
+    /// CPU cycles, so at most ~15k two-cycle instructions (plus DMA stalls)
+    /// fit in a frame; the budget is a generous multiple of that bound and
+    /// turns a PPU desync into an error instead of an infinite loop.
     ///
-    /// # Panics
-    /// Panics if the PPU reports a ready frame but cannot produce it.
+    /// # Errors
+    /// Returns an error if the CPU encounters an unsupported opcode or the
+    /// PPU does not produce a frame within the step budget.
     pub fn run_frame(&mut self) -> Result<Frame, CpuError> {
-        while !self.bus.ppu.frame_ready() {
+        for _ in 0..MAX_STEPS_PER_FRAME {
+            if self.bus.ppu.frame_ready() {
+                return self.bus.ppu.take_frame().ok_or(CpuError::FrameNotReady);
+            }
             self.step()?;
         }
-        Ok(self.bus.ppu.take_frame().expect("frame was ready"))
+        Err(CpuError::FrameNotReady)
     }
 
-    /// Runs and returns `count` consecutive frames.
-    ///
-    /// # Errors
-    /// Returns an error if the CPU encounters an unsupported opcode.
-    pub fn run_frames(&mut self, count: usize) -> Result<Vec<Frame>, CpuError> {
-        (0..count).map(|_| self.run_frame()).collect()
+    /// Runs `count` consecutive frames, lazily, so callers do not pay for
+    /// every 184 KiB `Frame` up front.
+    pub fn run_frames(
+        &mut self,
+        count: usize,
+    ) -> impl Iterator<Item = Result<Frame, CpuError>> + '_ {
+        (0..count).map(|_| self.run_frame())
     }
 
     pub fn read_memory(&mut self, addr: u16) -> u8 {

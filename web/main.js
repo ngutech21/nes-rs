@@ -72,7 +72,19 @@ function startAudio() {
         count += 1;
       }
     },
+    clear() {
+      head = 0;
+      tail = 0;
+      count = 0;
+    },
   };
+}
+
+// Drops queued audio and any stranded APU samples from the previous state.
+function clearAudio() {
+  if (!audio) return;
+  audio.clear();
+  try { emulator.audio_samples(); } catch { /* keep playing */ }
 }
 
 document.getElementById('rom').addEventListener('change', async (event) => {
@@ -137,7 +149,10 @@ document.getElementById('rom').addEventListener('change', async (event) => {
 });
 
 document.getElementById('reset').addEventListener('click', () => {
-  if (lastRom) emulator.load_rom(lastRom); // load_rom resets the machine
+  if (lastRom) {
+    emulator.load_rom(lastRom); // load_rom resets the machine
+    clearAudio();
+  }
 });
 
 document.getElementById('power').addEventListener('click', () => {
@@ -147,6 +162,7 @@ document.getElementById('power').addEventListener('click', () => {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    clearAudio();
   }
 });
 
@@ -173,7 +189,19 @@ window.addEventListener('keydown', (event) => {
 });
 
 window.addEventListener('keyup', (event) => {
+  // Space activates a focused button on keyup; block it like keydown.
+  if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
   const btn = PAD_KEYS[event.code];
   if (btn) padBtns[btn].classList.remove('on');
   emulator.press(event.code, false);
+});
+
+function releaseAll() {
+  for (const el of Object.values(padBtns)) el.classList.remove('on');
+  emulator.release_all();
+}
+
+window.addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseAll();
 });

@@ -99,6 +99,7 @@ fn rendering_rom_frame_hashes_match_golden_values() {
     let mut nes = Nes::from_rom(RENDERING_ROM).unwrap();
     let hashes: Vec<u64> = nes
         .run_frames(GOLDEN_FRAME_COUNT)
+        .collect::<Result<Vec<_>, _>>()
         .unwrap()
         .into_iter()
         .map(|frame| frame.hash)

@@ -48,6 +48,7 @@ impl Input {
         *self = Self::new();
     }
 
+    /// Sets `player`'s buttons; `player > 1` is a no-op (two controllers).
     pub fn set_buttons(&mut self, player: u8, buttons: Buttons) {
         if let Some(state) = self.buttons.get_mut(player as usize) {
             *state = buttons;
@@ -70,6 +71,9 @@ impl Input {
     }
 
     pub(crate) fn read_player(&mut self, player: usize) -> u8 {
+        if player >= self.buttons.len() {
+            return 0x40;
+        }
         if self.strobe {
             return 0x40 | (self.buttons[player].0 & 1);
         }
@@ -129,6 +133,13 @@ mod tests {
             input.read();
         }
         assert_eq!(input.read() & 1, 1); // RIGHT, bit 7
+    }
+
+    #[test]
+    fn out_of_range_players_are_ignored() {
+        let mut input = Input::new();
+        input.set_buttons(2, Buttons::A);
+        assert_eq!(input.read_player(2), 0x40);
     }
 
     #[test]
