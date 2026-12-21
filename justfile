@@ -10,7 +10,7 @@ final-check:
      just test
 
 build-web:
-     cd nes-wasm && wasm-pack build --target web --out-dir ../web/pkg --no-opt
+     cd nes-wasm && wasm-pack build --release --target web --out-dir ../web/pkg --no-opt
 
 test-web: build-web
      cd web/test && node smoke.mjs
