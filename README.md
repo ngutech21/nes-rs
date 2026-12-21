@@ -38,7 +38,7 @@ examples/          diagnostic tools (trace, dump_frame, test_rom, ...)
 - Recent stable Rust (edition 2024)
 - [`just`](https://github.com/casey/just) (optional, for the `just` recipes:
   `final-check`, `build-web`, `test-web`, `run-web`)
-- [`wasm-pack`](https://rustwasm.github.io/wasm-pack/) + `wasm32-unknown-unknown` target (only for the browser frontend)
+- `wasm32-unknown-unknown` target (only for the browser frontend; `just build-web` installs the pinned [`wasm-pack`](https://rustwasm.github.io/wasm-pack/) into `.tools/`)
 
 ## Run the CLI
 

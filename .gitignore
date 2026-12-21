@@ -2,3 +2,4 @@
 /web/pkg
 node_modules
 /tmp
+/.tools

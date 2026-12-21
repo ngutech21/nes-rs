@@ -37,8 +37,8 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: web/test/package-lock.json
-      - name: Install just and wasm-pack
-        run: cargo install --locked just@1.60.0 && cargo install --locked wasm-pack@0.13.1
+      - name: Install just
+        run: cargo install --locked just@1.60.0
       - name: Cache Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
