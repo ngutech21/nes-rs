@@ -13,7 +13,7 @@ These are test programs, not commercial game ROMs. `rendering.nes` is a purpose-
 - `rendering.nes` — deterministic NROM scene for background, sprite, scrolling, and priority pixel assertions and golden frame hashes in `tests/ppu_rom.rs`.
 - `sprite_hit_basics.nes` — NROM build of Blargg's sprite 0 hit basics test, reporting through `$6000`–`$6003`.
 - `sprite_overflow_basics.nes` — NROM build of Blargg's sprite overflow basics test, reporting through `$6000`–`$6003`.
-- `1-clocking.nes`, `2-details.nes`, `3-A12_clocking.nes`, `5-MMC3.nes` — mapper-4 builds of Blargg's MMC3 IRQ-counter tests (`mmc3_test_2/rom_singles`), reporting through `$6000`–`$6003`. `tests/mmc3_test_rom.rs` runs all four and checks for passing results. Not included: `4-scanline_timing.nes` (needs fetch-dot A12 timing; rendering still uses the dot-4 scanline approximation) and `6-MMC3_alt.nes` (alternate-chip IRQ semantics; the implementation targets normal MMC3).
+- `1-clocking.nes`, `2-details.nes`, `3-A12_clocking.nes`, `4-scanline_timing.nes`, `5-MMC3.nes` — mapper-4 builds of Blargg's MMC3 IRQ-counter tests (`mmc3_test_2/rom_singles`), reporting through `$6000`–`$6003`. `tests/mmc3_test_rom.rs` runs all five and checks for passing results. Not included: `6-MMC3_alt.nes` (alternate-chip IRQ semantics; the implementation targets normal MMC3).
 
 Run the existing verification examples from the repository root:
 

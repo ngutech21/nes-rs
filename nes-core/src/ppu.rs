@@ -153,6 +153,15 @@ pub struct Ppu {
     overflow_next_scanline: u16,
     frame_ready: bool,
     framebuffer: Vec<u8>,
+    // A12 level presented by the address bus during the last ticked dot
+    // (see `a12_level`); the bus drains it into the MMC3 IRQ filter.
+    a12: bool,
+    // Per sprite slot (0..8) for the next line: whether that slot's
+    // pattern fetch addresses $1000-$1FFF. Computed at dot 257.
+    sprite_a12: [bool; 8],
+    // Previous tick was dot >= 337 of a rendering (visible/pre-render)
+    // line, i.e. the dot-0 idle address shows the pattern address.
+    prev_fetch_end: bool,
 }
 
 impl Ppu {
@@ -195,6 +204,9 @@ impl Ppu {
             overflow_next_scanline: 0,
             frame_ready: false,
             framebuffer: vec![0; WIDTH * HEIGHT * 3],
+            a12: false,
+            sprite_a12: [false; 8],
+            prev_fetch_end: false,
         }
     }
 
@@ -234,6 +246,67 @@ impl Ppu {
         self.overflow_next_scanline = 0;
         self.frame_ready = false;
         self.framebuffer.fill(0);
+        self.a12 = false;
+        self.sprite_a12 = [false; 8];
+        self.prev_fetch_end = false;
+    }
+
+    /// A12 level for the dot being ticked (before the dot increment).
+    /// During fetch phases the address bus presents nametable/attribute
+    /// addresses ($2000+, A12 low) until the pattern high fetch, so A12
+    /// follows the pattern table selected for background or sprites;
+    /// the high fetch is the rising edge the MMC3 filter sees. Outside
+    /// fetch phases the bus holds the pattern address while rendering
+    /// is enabled and shows `v` when it is off. This is a schedule
+    /// model, not a per-sub-fetch data model: sprite pattern *data* is
+    /// still fetched in bulk at dot 257, but the A12 class of each slot
+    /// is decided at the same dot, so the MMC3 filter sees the same
+    /// rising edges. Upgrade to per-dot data fetches only if a target
+    /// needs mid-phase OAM DMA/`$2001` changes to affect fetches.
+    fn a12_level(&self) -> bool {
+        let rendering = self.mask & 0x18 != 0;
+        let visible = self.scanline < u16::try_from(HEIGHT).expect("frame height fits in u16");
+        if rendering && (visible || self.scanline == 261) {
+            let bg_high = self.control & 0x10 != 0;
+            return match self.dot {
+                // Dot 0 shows the pattern address only if the previous
+                // line ran fetches through dots 337-340; after vblank
+                // it still shows `v`.
+                0 if self.prev_fetch_end => bg_high,
+                0 => self.v & 0x1000 != 0,
+                1..=256 => {
+                    // Pattern address reaches the bus on the high fetch
+                    // (phase 3), not the low fetch.
+                    let phase = ((self.dot - 1) % 8) / 2;
+                    phase >= 3 && bg_high
+                }
+                257..=320 => {
+                    // Pattern address reaches the bus on the high fetch
+                    // (phase 6), not the low fetch.
+                    let phase = (self.dot - 257) % 8;
+                    phase >= 6 && self.sprite_a12[usize::from((self.dot - 257) / 8)]
+                }
+                321..=336 => {
+                    let phase = ((self.dot - 321) % 8) / 2;
+                    phase >= 3 && bg_high
+                }
+                _ => false, // dots 337-340: nametable fetches
+            };
+        }
+        // Outside fetch phases the bus holds the last pattern address
+        // while rendering is enabled (so a vblank does not accumulate
+        // a spurious low run), and shows `v` when rendering is off
+        // (the `$2006`/`$2007` clocking path).
+        if self.mask & 0x18 != 0 {
+            self.control & 0x10 != 0
+        } else {
+            self.v & 0x1000 != 0
+        }
+    }
+
+    #[must_use]
+    pub const fn a12(&self) -> bool {
+        self.a12
     }
 
     #[must_use]
@@ -383,7 +456,6 @@ impl Ppu {
                 }
             }
             7 => {
-                let prev_a12 = self.v & 0x1000 != 0;
                 let addr = self.v & 0x3FFF;
                 let result;
                 if addr >= 0x3F00 {
@@ -394,7 +466,6 @@ impl Ppu {
                     self.data_buffer = self.read_memory(addr, cart, false);
                 }
                 self.increment_addr();
-                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
                 result
             }
             _ => 0,
@@ -402,7 +473,6 @@ impl Ppu {
     }
 
     pub fn write_reg(&mut self, reg: u8, value: u8, cart: &mut Cartridge) {
-        let prev_a12 = self.v & 0x1000 != 0;
         match reg & 7 {
             0 => {
                 let nmi_was_enabled = self.control & 0x80 != 0;
@@ -441,13 +511,11 @@ impl Ppu {
                     self.t = (self.t & 0x00FF) | ((u16::from(value) & 0x3F) << 8);
                 }
                 self.write_toggle = !self.write_toggle;
-                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
             }
             7 => {
                 let addr = self.v & 0x3FFF;
                 self.write_memory(addr, value, cart);
                 self.increment_addr();
-                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
             }
             _ => {}
         }
@@ -586,6 +654,10 @@ impl Ppu {
     fn fetch_sprite_patterns(&mut self, cart: &Cartridge, line: u16) {
         self.sprite_shifts = [SpritePixel::unused(); 8];
         let height: i16 = if self.control & 0x20 != 0 { 16 } else { 8 };
+        // Unselected slots fetch dummy tile $FF: 8x8 uses the sprite
+        // pattern table; 8x16 dummy fetches use the bottom half, whose
+        // table is flipped from tile $FF's odd bit, i.e. $0000.
+        self.sprite_a12 = [height == 8 && self.control & 0x08 != 0; 8];
         for (slot, &sprite) in self
             .sprite_selected
             .iter()
@@ -619,6 +691,7 @@ impl Ppu {
                     u16::from(tile),
                 )
             };
+            self.sprite_a12[slot] = pattern_base & 0x1000 != 0;
             let pattern_addr = pattern_base
                 | (tile_index * 16 + u16::try_from(row & 7).expect("sprite row fits in u16"));
             let mut low = self.read_memory(pattern_addr, cart, true);
@@ -829,6 +902,8 @@ impl Ppu {
                 self.copy_vertical();
             }
         }
+        self.a12 = self.a12_level();
+        self.prev_fetch_end = rendering && (visible || pre_render) && self.dot >= 337;
         if skip_frame_dot {
             self.scanline = 0;
             self.dot = 0;
@@ -1325,6 +1400,38 @@ mod tests {
             PALETTE[0x22],
             "bottom half uses R0 page 2"
         );
+    }
+
+    #[test]
+    fn a12_follows_pattern_table_in_fetch_phases() {
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        // Background pattern table $1000: A12 rises on the high fetch
+        // (dots 7-8 of the first 8-dot group) and falls for the next
+        // nametable/attribute fetches.
+        ppu.write_reg(0, 0x10, &mut cart);
+        ppu.write_reg(1, 0x18, &mut cart);
+        assert!(!ppu.a12());
+        ppu.advance(7, &cart); // ticks dots 0..=6
+        assert!(!ppu.a12());
+        ppu.advance(1, &cart); // dot 7: high fetch
+        assert!(ppu.a12());
+        ppu.advance(1, &cart); // dot 8: still high fetch
+        assert!(ppu.a12());
+        ppu.advance(1, &cart); // dot 9: next nametable fetch
+        assert!(!ppu.a12());
+
+        // Sprite pattern table $1000: A12 rises on the high fetch of
+        // the first sprite slot (dot 263), garbage fetches stay low.
+        let mut ppu = Ppu::new();
+        ppu.write_reg(0, 0x08, &mut cart);
+        ppu.write_reg(1, 0x18, &mut cart);
+        ppu.advance(262, &cart); // ticks dots 0..=261
+        assert!(!ppu.a12());
+        ppu.advance(2, &cart); // dots 262-263; dot 263 is the high fetch
+        assert!(ppu.a12());
+        ppu.advance(2, &cart); // dots 264-265; dot 265 is garbage again
+        assert!(!ppu.a12());
     }
 
     #[test]

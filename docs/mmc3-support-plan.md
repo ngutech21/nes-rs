@@ -1,8 +1,9 @@
 # MMC3 (Mapper 4) Support Plan
 
-Status: Phase 1 implemented (banking, mirroring, scanline IRQ
-approximation). Phases 2 (accurate A12 IRQ) and 3 (chip/board
-variants) are deferred until a target ROM shows they are needed.
+Status: Phases 1 and 2 implemented (banking, mirroring, and
+fetch-dot A12 IRQ timing; all five Blargg `mmc3_test_2` ROMs pass,
+including `4-scanline_timing`). Phase 3 (chip/board variants) is
+deferred until a target ROM shows it is needed.
 
 ## Motivation
 
@@ -166,17 +167,21 @@ Runs `tmp/Indivisible.nes` if it uses canonical pattern tables
 - Docs: README mapper list/limitations and the `nes-wasm` doc comment
   mention mapper 4; this plan's status line is updated.
 
-### Phase 2 — accurate A12 IRQ (only if Phase 1 mis-times IRQs)
+### Phase 2 — accurate A12 IRQ (done)
 
-Track PPU A12 through fetch timing instead of once per scanline:
-record the address class of each fetch (`< $1000` vs. `>= $1000`) and
-clock the mapper on the filtered rising edge (low for three falling
-edges of M2). This needs a signal out of `Ppu::tick`/`advance` — either
-return an edge count from `advance` (it is called once per dot from
-`Bus::clock`) or set a pending flag the bus drains after each dot —
-and per-dot sprite pattern fetching in place of the bulk dot-257 fetch
-for 8×16 sprites. Design the signal when Phase 1 shows the
-approximation is insufficient; do not pre-empt it.
+`Ppu::a12_level` models the address-bus A12 level for the dot being
+ticked from the fetch schedule (nametable/attribute fetches low,
+pattern high fetch follows the pattern table; sprite slots get their
+A12 class from `fetch_sprite_patterns` at dot 257, including the
+$FF dummy slots). `Bus::clock` drains it once per dot into
+`Cartridge::mmc3_a12_sample`, which clocks the counter on a rising
+edge only after a ≥7-dot low run (three M2 falling edges; 4-dot
+nametable/attribute runs and 6-dot sprite-slot garbage runs never
+qualify). The dot-4 `mmc3_scanline` fallback and the `$2006`/`$2007`
+edge hook were removed — register accesses clock through `v`'s A12
+bit on subsequent dots. Sprite pattern *data* is still fetched in
+bulk at dot 257; only its A12 class is per-slot. `4-scanline_timing`
+is promoted into `tests/mmc3_test_rom.rs`.
 
 ### Phase 3 — chip/board variants (only if a target ROM needs one)
 
@@ -205,10 +210,9 @@ generated ROMs in code, no external fixture needed for the gate.
   test with rendering enabled, a latch value, and a handler at `$0300`
   that writes `$E000` to acknowledge and counts in RAM; and a
   CPU-reset-does-not-reset-banks test.
-- External probe, not a gate: Blargg's `mmc3_irq_tests` (linked from
-  the NESDev MMC3 page) run from `tmp/` to see how far the dot-4
-  approximation gets. Promote a passing suite into `nes-core/roms/`
-  with a `roms/README.md` source entry only if it passes Phase 1.
+- Blargg's `mmc3_irq_tests` (linked from the NESDev MMC3 page) are
+  promoted into `nes-core/roms/`; `tests/mmc3_test_rom.rs` runs all
+  five `rom_singles` ROMs, including `4-scanline_timing` (Phase 2).
 
 Acceptance check:
 
@@ -231,8 +235,7 @@ executes today:
   whether it uses `$A001` protect or `$6000-$7FFF` RAM at all.
 - Whether the dot-4 IRQ approximation holds for its scanline effects.
 
-Skipped: Phase 2 A12 accuracy, Phase 3 variants, and `$A001` protect.
-Phase 1 alone may or may not boot the ROM correctly; if it uses
-exotic IRQ behaviour or a variant board, it will load and run but
-fire IRQs at the wrong time or misbehave on RAM protect until those
-phases land.
+Skipped: Phase 3 variants and `$A001` protect. If a target ROM uses
+an exotic IRQ behaviour or a variant board, it will load and run but
+misbehave on RAM protect or alternate IRQ semantics until Phase 3
+lands.

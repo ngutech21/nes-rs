@@ -99,6 +99,8 @@ struct Mmc3 {
     irq_pending: bool,
     irq_enabled: bool,
     reload_pending: bool, // set by $C001, consumed by the next A12 clock
+    a12_prev_high: bool,  // last A12 level sampled by `mmc3_a12_sample`
+    a12_low_dots: u32,    // consecutive sampled dots with A12 low
 }
 
 impl Mmc3 {
@@ -114,6 +116,8 @@ impl Mmc3 {
             irq_pending: false,
             irq_enabled: false,
             reload_pending: false,
+            a12_prev_high: false,
+            a12_low_dots: 0,
         }
     }
 }
@@ -901,38 +905,57 @@ impl Cartridge {
         matches!(&self.mapper, Mapper::Mmc5(mmc5) if mmc5.irq_pending && mmc5.irq_enabled)
     }
 
-    /// One scanline tick of the MMC3 IRQ counter, called from `Bus::clock`
-    /// at dot 4 while rendering (see there). NES 2.0 submapper 0
-    /// behaviour: a tick reloads from the latch when a reload is pending
-    /// or the counter is already 0, otherwise it decrements; a resulting
-    /// counter of 0 asserts pending when IRQs are enabled, so a latch of
-    /// 0 fires on every tick.
+    /// One tick of the MMC3 IRQ counter, as driven by `mmc3_a12_sample`.
+    /// NES 2.0 submapper 0 behaviour: a tick reloads from the latch when
+    /// a reload is pending or the counter is already 0, otherwise it
+    /// decrements; a resulting counter of 0 asserts pending when IRQs
+    /// are enabled, so a latch of 0 fires on every tick.
+    /// One MMC3 IRQ-counter clock (submapper 0 behaviour, see `mmc3_scanline`).
+    const fn mmc3_clock(mmc3: &mut Mmc3) {
+        if mmc3.reload_pending || mmc3.irq_counter == 0 {
+            mmc3.irq_counter = mmc3.irq_latch;
+            mmc3.reload_pending = false;
+        } else {
+            mmc3.irq_counter -= 1;
+        }
+        if mmc3.irq_counter == 0 && mmc3.irq_enabled {
+            mmc3.irq_pending = true;
+        }
+    }
+
     pub const fn mmc3_scanline(&mut self) {
         if let Mapper::Mmc3(mmc3) = &mut self.mapper {
-            if mmc3.reload_pending || mmc3.irq_counter == 0 {
-                mmc3.irq_counter = mmc3.irq_latch;
-                mmc3.reload_pending = false;
+            Self::mmc3_clock(mmc3);
+        }
+    }
+
+    /// Feeds one PPU dot's A12 level (from `Ppu::a12`) into the MMC3
+    /// IRQ filter: a rising edge clocks the counter only after A12 has
+    /// been low for at least three M2 falling edges, modelled as at
+    /// least seven sampled dots. A low run between pattern fetches is
+    /// four dots (nametable + attribute) and between sprite slots six
+    /// dots (the garbage fetches), so neither qualifies; only phase
+    /// transitions (sprite phase, scanline boundary) and `$2006`/
+    /// `$2007` accesses separated by whole CPU instructions do. Called
+    /// once per dot from `Bus::clock`, so `$2006`/`$2007` accesses are
+    /// covered through the `v` register's A12 bit as well.
+    pub const fn mmc3_a12_sample(&mut self, high: bool) {
+        if let Mapper::Mmc3(mmc3) = &mut self.mapper {
+            if high {
+                if !mmc3.a12_prev_high && mmc3.a12_low_dots >= 7 {
+                    Self::mmc3_clock(mmc3);
+                }
+                mmc3.a12_low_dots = 0;
             } else {
-                mmc3.irq_counter -= 1;
+                mmc3.a12_low_dots += 1;
             }
-            if mmc3.irq_counter == 0 && mmc3.irq_enabled {
-                mmc3.irq_pending = true;
-            }
+            mmc3.a12_prev_high = high;
         }
     }
 
     #[must_use]
     pub const fn mmc3_irq_asserted(&self) -> bool {
         matches!(&self.mapper, Mapper::Mmc3(mmc3) if mmc3.irq_pending && mmc3.irq_enabled)
-    }
-
-    /// Clocks the MMC3 IRQ counter on a rising edge of PPU A12, as seen
-    /// on a CPU `$2006`/`$2007` access. Rendering fetches still use the
-    /// dot-4 `mmc3_scanline` approximation in `Bus::clock`.
-    pub const fn mmc3_a12_edge(&mut self, prev_a12: bool, new_a12: bool) {
-        if !prev_a12 && new_a12 {
-            self.mmc3_scanline();
-        }
     }
 
     const fn fill_byte(mmc5: &Mmc5, within: usize) -> u8 {
@@ -1593,6 +1616,46 @@ mod tests {
         cart.prg_write(0xE001, 0);
         assert!(!cart.mmc3_irq_asserted());
         cart.mmc3_scanline();
+        assert!(cart.mmc3_irq_asserted());
+    }
+
+    fn feed_a12(cart: &mut Cartridge, high: bool, dots: u32) {
+        for _ in 0..dots {
+            cart.mmc3_a12_sample(high);
+        }
+    }
+
+    #[test]
+    fn mmc3_a12_sample_requires_a_long_enough_low_run() {
+        let mut cart = marked_mmc3_cart(1, 0);
+        cart.prg_write(0xC000, 1); // latch
+        cart.prg_write(0xE001, 0); // enable
+        // A 6-dot low run (sprite-slot garbage fetches) must not clock:
+        // the counter stays 0 but a latch of 1 reloads only on a clock.
+        feed_a12(&mut cart, false, 6);
+        feed_a12(&mut cart, true, 2);
+        assert!(!cart.mmc3_irq_asserted());
+        // A 7-dot low run clocks: counter reloads to 1 (no IRQ yet).
+        feed_a12(&mut cart, false, 7);
+        feed_a12(&mut cart, true, 2);
+        assert!(!cart.mmc3_irq_asserted());
+        // Next qualified clock decrements 1 -> 0 and fires.
+        feed_a12(&mut cart, false, 7);
+        feed_a12(&mut cart, true, 2);
+        assert!(cart.mmc3_irq_asserted());
+    }
+
+    #[test]
+    fn mmc3_a12_sample_ignores_rising_edge_without_low_run() {
+        let mut cart = marked_mmc3_cart(1, 0);
+        cart.prg_write(0xC000, 0);
+        cart.prg_write(0xE001, 0);
+        // High from power-on (no preceding low run) must not clock,
+        // even with a latch of 0 that would fire on any clock.
+        feed_a12(&mut cart, true, 4);
+        assert!(!cart.mmc3_irq_asserted());
+        feed_a12(&mut cart, false, 7);
+        feed_a12(&mut cart, true, 1);
         assert!(cart.mmc3_irq_asserted());
     }
 

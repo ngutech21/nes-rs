@@ -19,7 +19,7 @@ by test ROMs and golden frame hashes.
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
 | Audio | APU pulse, triangle, noise, DMC + frame sequencer with an audio-rate sample queue; browser playback via WASM |
-| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 4 (MMC3 Phase 1: banking, mirroring, IRQ counter clocked on `$2006`/`$2007` A12 rising edges, once-per-scanline approximation for rendering fetches), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no extended-attribute or vertical-split rendering, or MMC5 audio) |
+| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 4 (MMC3: banking, mirroring, IRQ counter clocked on filtered PPU A12 rising edges from rendering fetches and `$2006`/`$2007` accesses; no `$A001` PRG RAM protect or chip/board variants), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no extended-attribute or vertical-split rendering, or MMC5 audio) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
@@ -84,7 +84,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 
 ## Limitations
 
-- Mapper 0 (NROM), 1 (MMC1), 4 (MMC3 Phase 1: rendering-fetch A12 timing is a once-per-scanline approximation, `$A001` PRG RAM protect, or chip/board variants not implemented; normal-MMC3 IRQ semantics only), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
+- Mapper 0 (NROM), 1 (MMC1), 4 (MMC3: `$A001` PRG RAM protect or chip/board variants not implemented; normal-MMC3 IRQ semantics only), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
 - Only KIL and unstable unofficial opcodes (ARR, XAA, AHX, TAS, SHX, SHY, LAS) are rejected; all 236 stable unofficial opcodes are implemented.
 - DMC DMA stalls and read conflicts are not modelled (no CPU stall on sample-byte fetches).
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
