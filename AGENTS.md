@@ -1,24 +1,33 @@
 # AGENTS.md
 
-## Repository shape
-- Cargo workspace: root package `nes-rs` (binary `src/main.rs`, depends on `nes-core`) plus members `nes-core/` (`nes_core`, the headless emulator library and its ROM fixtures under `nes-core/roms/`) and `nes-wasm/` (`nes_wasm`, the wasm-bindgen/web-sys adapter served by the `web/` shell).
-- `Nes` (`nes-core/src/nes.rs`) coordinates `Cpu` and `Bus`; `Bus` owns RAM, PPU, APU, cartridge, and input. Keep the core headless; browser/WebAssembly support is future work in `PLAN.md`.
+Agent-only notes — project overview, status, commands, and limitations are in
+`README.md` (ROM fixtures: `nes-core/roms/README.md`); do not duplicate them here.
 
-## Execution model and compatibility
-- Use `Nes::step()` for instruction-level execution: it runs the CPU, includes OAM DMA cycles, clocks the bus, then forwards pending NMI/IRQ. `Bus::clock` advances the PPU by three dots per CPU cycle and the APU by CPU cycles.
-- `Nes::run_frame()` loops until the PPU signals a frame. `Frame` contains a 256x240 RGB framebuffer and deterministic hash; do not bypass `Nes` when changing timing or interrupt behavior.
-- `Bus` handles RAM/PPU-register mirroring and `0x4014` OAM DMA (513 cycles). `Cartridge` accepts iNES mapper 0 (NROM) and 1 (MMC1/SxROM); other mappers are rejected, and undocumented opcodes are outside the compatibility target.
+## Execution model
 
-## Commands and verification
-- Run all tests with `cargo test --workspace`. The core tests are inline unit tests using generated data; no external services are required.
-- Focus one test with `cargo test <test_name>`, for example `cargo test bus::tests::ram_and_ppu_registers_are_mirrored`.
-- Run the headless CLI with `cargo run -- <rom.nes> [frames]`; it defaults to one frame and prints frame dimensions and hash.
-- Diagnostic examples use `cargo run --example <name> -- <rom.nes>`. Use `nes-core/roms/nestest.nes` and `nes-core/roms/01-implied.nes` for the CPU checks; see `nes-core/roms/README.md` for sources and verification commands.
-- Baseline `cargo test --workspace` passes and `cargo clippy --workspace --all-targets --all-features` is warning-free.
-- After completing a task, run `just final-check` to verify formatting, Clippy, and tests.
-- Build the browser bundle with `just build-web`; `just run-web` also serves `web/` at http://localhost:8080.
+- Use `Nes::step()` / `Nes::run_frame()`; never bypass `Nes` for timing or
+  interrupt changes. `step()` polls NMI, runs one CPU instruction (the bus
+  clocks per access; `finish_cpu_step` clocks the remainder), clocks OAM DMA
+  (512 + 1-or-2 idle cycles, parity-dependent), re-polls NMI, then forwards
+  APU/MMC5 IRQ. `Bus::clock` advances the PPU 3 dots per CPU cycle and the
+  APU per CPU cycle. `Frame` is 256×240 RGB with a deterministic hash.
+
+## Verification specifics
+
+- The gate is `cargo test --workspace`: unit tests plus ROM integration
+  tests in `nes-core/tests/` (`cpu_rom`: 16 v5 ROMs; `ppu_rom`: 7 ROMs).
+  Focus one test with `cargo test <name>`, e.g.
+  `cargo test bus::tests::ram_and_ppu_registers_are_mirrored`.
+
+## Layout / adapters
+
+- `nes-core` stays headless; adapters live outside it. `just run-web`
+  builds the WASM bundle, then runs the `serve` binary (`src/bin/serve.rs`),
+  not the `nes-rs` CLI.
 
 ## Conventions
-- `PLAN.md` is roadmap/design intent; when it conflicts with code, trust executable code and verify before changing behavior.
+
+- Trust executable code over `docs/PLAN.md` when they conflict.
 - Avoid new traits or modules without a concrete use.
-- Commits use conventional-commit prefixes (`fix:`, `feat:`, `docs:`, etc.) in imperative mood.
+- Commits: conventional-commit prefixes (`fix:`, `feat:`, `docs:`, etc.),
+  imperative mood.

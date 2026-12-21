@@ -26,7 +26,11 @@ cargo run --release --example test_rom -- nes-core/roms/sprite_overflow_basics.n
 cargo test --test ppu_rom
 ```
 
-`verify` prints result bytes `$02` and `$03` (zero means success) when execution completes. Strict stepping rejects undocumented opcodes; the original bundled `nestest.nes` and `01-implied.nes` runs still reach such opcodes (`0x04` at `$C6BD` and `0x1A` at `$03A0`, respectively), so they are diagnostics rather than passing CPU validation. The v5 images above are assembled with `OFFICIAL_ONLY` and avoid those deferred opcodes. `test_rom` exits 0 for a pass, 1 for a failure, and 2 for a timeout. The full Blargg multi-test builds checked here use mapper 1, and `all_instrs.nes` also requires undocumented opcodes, so they are intentionally not included.
+The bundled ROMs are exercised by `tests/cpu_rom.rs` and `tests/ppu_rom.rs`;
+`tests/mmc1_rom.rs`, `tests/mmc5_rom.rs`, and `tests/controller_rom.rs` build
+their ROMs in code instead and run under `cargo test --workspace`.
+
+`verify` prints result bytes `$02` and `$03` (zero means success) when execution completes. `test_rom` exits 0 for a pass, 1 for a failure, and 2 for a timeout. `01-implied.nes` (v3) and the v5 images in `tests/cpu_rom.rs` pass; `nestest.nes` remains a diagnostic only — `verify` does not complete it (unsupported opcode), so it is not part of the passing gate. The full Blargg multi-test builds are intentionally not included.
 
 Source files:
 - https://github.com/christopherpow/nes-test-roms/blob/master/other/nestest.nes

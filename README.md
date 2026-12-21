@@ -6,19 +6,20 @@ A deterministic NES emulator in modern Rust: a headless, dependency-free core, a
 CLI that renders frames and prints deterministic hashes, and a WebAssembly
 frontend that runs the same core in the browser.
 
-Built to a strict compatibility target — official 6502 opcodes, iNES mappers 0/1
-(NROM, MMC1) and 5 (MMC5, Phase 1), NTSC timing — with every behavior covered by test
-ROMs and golden frame hashes.
+Built to a strict compatibility target — 6502 opcodes including stable
+unofficial opcodes (236 of 256), iNES mappers 0/1 (NROM, MMC1) and 5 (MMC5,
+Phase 1), NTSC timing — with every behavior covered by test ROMs and golden
+frame hashes.
 
 ## Status
 
 | Area | State |
 | --- | --- |
-| CPU | Official 6502 instructions, interrupts, cycle counts — validated against 16 Blargg v5 single-instruction test ROMs |
+| CPU | 6502 instructions including stable unofficial opcodes, interrupts, cycle counts — validated against 16 Blargg v5 single-instruction test ROMs |
 | PPU | Backgrounds, sprites, scrolling, priority, sprite 0 hit — validated against Blargg PPU test ROMs |
 | Input | Standard controllers with strobe/shift reads |
 | Audio | APU pulse, triangle, noise, DMC + frame sequencer with an audio-rate sample queue; browser playback via WASM |
-| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no ExRAM rendering or MMC5 audio) |
+| Cartridge | iNES mapper 0 (NROM), 1 (MMC1), 5 (MMC5 Phase 1: banking, nametables, scanline IRQ; no extended-attribute or vertical-split rendering, or MMC5 audio) |
 | Frontend | Headless CLI + WASM browser shell (video + audio + keyboard input) |
 
 ## Repository layout
@@ -35,7 +36,8 @@ examples/          diagnostic tools (trace, dump_frame, test_rom, ...)
 ## Requirements
 
 - Recent stable Rust (edition 2024)
-- [`just`](https://github.com/casey/just) (optional, for `just final-check`)
+- [`just`](https://github.com/casey/just) (optional, for the `just` recipes:
+  `final-check`, `build-web`, `test-web`, `run-web`)
 - [`wasm-pack`](https://rustwasm.github.io/wasm-pack/) + `wasm32-unknown-unknown` target (only for the browser frontend)
 
 ## Run the CLI
@@ -45,7 +47,7 @@ cargo run --release -- <rom.nes> [frames]
 ```
 
 Runs the requested number of frames (default 1) and prints dimensions plus a
-deterministic hash of each frame. ROMs must be iNES mapper 0 or 1.
+deterministic hash of each frame. ROMs must be iNES mapper 0, 1, or 5.
 
 ## Run in the browser
 
@@ -59,7 +61,7 @@ Pick a `.nes` file and play.
 Controls: arrows/WASD move · `Z`/`Space` = A · `X` = B · `Enter` = start · `Shift` = select.
 
 Note: `--no-opt` is required because the currently installed `wasm-opt` cannot
-parse the emitted wasm; the bundle is ~80 KB unoptimized.
+parse the emitted wasm; the bundle is unoptimized.
 
 ## Develop
 
@@ -83,7 +85,7 @@ Blargg-style pass/fail results. See `nes-core/roms/README.md` for ROM sources.
 ## Limitations
 
 - Mapper 0 (NROM), 1 (MMC1), and 5 (MMC5 Phase 1) cartridges only; other mappers are rejected at load. MMC5 extended attributes, vertical split, and MMC5 audio are not yet implemented.
-- Undocumented opcodes are out of scope (strict stepping rejects them).
+- Only KIL and unstable unofficial opcodes (ARR, XAA, AHX, TAS, SHX, SHY, LAS) are rejected; all 236 stable unofficial opcodes are implemented.
 - DMC DMA stalls and read conflicts are not modelled (no CPU stall on sample-byte fetches).
 - PPU dot-level timing edge cases are not fully resolved (no known failing ROMs).
 
