@@ -383,6 +383,7 @@ impl Ppu {
                 }
             }
             7 => {
+                let prev_a12 = self.v & 0x1000 != 0;
                 let addr = self.v & 0x3FFF;
                 let result;
                 if addr >= 0x3F00 {
@@ -393,6 +394,7 @@ impl Ppu {
                     self.data_buffer = self.read_memory(addr, cart, false);
                 }
                 self.increment_addr();
+                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
                 result
             }
             _ => 0,
@@ -400,6 +402,7 @@ impl Ppu {
     }
 
     pub fn write_reg(&mut self, reg: u8, value: u8, cart: &mut Cartridge) {
+        let prev_a12 = self.v & 0x1000 != 0;
         match reg & 7 {
             0 => {
                 let nmi_was_enabled = self.control & 0x80 != 0;
@@ -438,11 +441,13 @@ impl Ppu {
                     self.t = (self.t & 0x00FF) | ((u16::from(value) & 0x3F) << 8);
                 }
                 self.write_toggle = !self.write_toggle;
+                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
             }
             7 => {
                 let addr = self.v & 0x3FFF;
                 self.write_memory(addr, value, cart);
                 self.increment_addr();
+                cart.mmc3_a12_edge(prev_a12, self.v & 0x1000 != 0);
             }
             _ => {}
         }

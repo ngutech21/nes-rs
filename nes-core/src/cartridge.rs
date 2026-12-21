@@ -98,7 +98,7 @@ struct Mmc3 {
     irq_counter: u8,
     irq_pending: bool,
     irq_enabled: bool,
-    reload_pending: bool, // set by $C001, consumed by the next scanline tick
+    reload_pending: bool, // set by $C001, consumed by the next A12 clock
 }
 
 impl Mmc3 {
@@ -604,10 +604,11 @@ impl Cartridge {
             }
             0xA000 => mmc3.mirroring_vertical = value & 1 != 0,
             0xC000 => mmc3.irq_latch = value,
-            // $C001 clears the counter now; the next scanline tick
-            // reloads from the latch instead of decrementing.
+            // $C001 ORs $80 into the counter (Sharp MMC3 behaviour), so
+            // the next A12 clock reloads from the latch instead of
+            // decrementing towards zero.
             0xC001 => {
-                mmc3.irq_counter = 0;
+                mmc3.irq_counter |= 0x80;
                 mmc3.reload_pending = true;
             }
             // Disable + acknowledge: clears pending, never re-enables.
@@ -923,6 +924,15 @@ impl Cartridge {
     #[must_use]
     pub const fn mmc3_irq_asserted(&self) -> bool {
         matches!(&self.mapper, Mapper::Mmc3(mmc3) if mmc3.irq_pending && mmc3.irq_enabled)
+    }
+
+    /// Clocks the MMC3 IRQ counter on a rising edge of PPU A12, as seen
+    /// on a CPU `$2006`/`$2007` access. Rendering fetches still use the
+    /// dot-4 `mmc3_scanline` approximation in `Bus::clock`.
+    pub const fn mmc3_a12_edge(&mut self, prev_a12: bool, new_a12: bool) {
+        if !prev_a12 && new_a12 {
+            self.mmc3_scanline();
+        }
     }
 
     const fn fill_byte(mmc5: &Mmc5, within: usize) -> u8 {

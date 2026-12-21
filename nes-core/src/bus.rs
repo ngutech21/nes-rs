@@ -187,7 +187,12 @@ impl Bus {
                 {
                     if self.ppu.is_rendering() {
                         self.cartridge.mmc5_scanline();
-                        self.cartridge.mmc3_scanline();
+                        // Visible scanlines only: a pre-render dot-4 tick
+                        // would clock before its sprite fetches (dot 256+)
+                        // and break the 241-clocks-per-frame count.
+                        if self.ppu.scanline() < 241 {
+                            self.cartridge.mmc3_scanline();
+                        }
                     } else {
                         self.cartridge.mmc5_clear_frame();
                     }
