@@ -601,8 +601,10 @@ impl Ppu {
             }
             let row = usize::try_from(row).expect("sprite row is nonnegative");
             let (pattern_base, tile_index) = if height == 16 {
+                // The tile's low bit selects the pattern table for the
+                // top half; the bottom half uses the other table.
                 (
-                    u16::from(tile & 1) * 0x1000,
+                    (u16::from(tile & 1) * 0x1000) ^ if row >= 8 { 0x1000 } else { 0 },
                     u16::from(tile & 0xFE)
                         + u16::try_from(row / 8).expect("sprite row fits in u16"),
                 )
@@ -1258,6 +1260,135 @@ mod tests {
         assert_eq!(pixel(&ppu, 220, 1), PALETTE[0x22]);
         assert_eq!(ppu.status & 0x60, 0x60);
         assert_eq!(frame.hash, 12_347_702_728_751_049_285);
+    }
+
+    #[test]
+    fn mmc3_8x16_sprite_fetches_respect_chr_inversion() {
+        // MMC3 cart: 1 KiB CHR page P starts with byte P (filled below).
+        // R0=2, R1=4, R2=5, R3=6, R4=7, R5=8, $8000 bit 7 set (inverted):
+        // sprite table $0000-$0FFF uses R2-R5, $1000-$1FFF uses R0/R1.
+        // An 8x16 sprite with tile $10: top half (rows 0-7) from $0100
+        // (R2 = page 5), bottom half (rows 8-15) from $1110 (R0 = page 2).
+        // Fill page 5 with low=0xFF/high=0x00 (color 1) and page 2 with
+        // low=0x00/high=0xFF (color 2); other pages stay zero.
+        let mut rom = vec![0; 16 + 0x4000 + 4 * 0x2000];
+        rom[0..4].copy_from_slice(b"NES\x1a");
+        rom[4] = 1;
+        rom[5] = 4; // 32 pages of 1 KiB
+        rom[6] = 0x40; // mapper 4
+        let chr_start = 16 + 0x4000;
+        for page in 0..32usize {
+            for offset in 0..0x400 {
+                rom[chr_start + page * 0x400 + offset] = u8::try_from(page).unwrap();
+            }
+        }
+        // Tile $10 (top half) in page 5: low plane 0xFF, high plane 0x00
+        // (color 1). Tile $11 (bottom half) in page 2: low 0x00, high
+        // 0xFF (color 2).
+        for row in 0..8usize {
+            rom[chr_start + 5 * 0x400 + 0x100 + row] = 0xFF;
+            rom[chr_start + 5 * 0x400 + 0x108 + row] = 0x00;
+            rom[chr_start + 2 * 0x400 + 0x110 + row] = 0x00;
+            rom[chr_start + 2 * 0x400 + 0x118 + row] = 0xFF;
+        }
+        let mut cart = Cartridge::from_ines(&rom).unwrap();
+        for (reg, value) in [(0u8, 2u8), (1, 4), (2, 5), (3, 6), (4, 7), (5, 8)] {
+            cart.prg_write(0x8000, reg);
+            cart.prg_write(0x8001, value);
+        }
+        cart.prg_write(0x8000, 0x80); // invert CHR A12
+        // Verify the effective mapping first: $0100 is page 5, $1110 page 2.
+        assert_eq!(cart.chr_read(0x0100, true), 0xFF);
+        assert_eq!(cart.chr_read(0x1110, true), 0x00);
+        let mut ppu = Ppu::new();
+        ppu.write_reg(0, 0x20, &mut cart); // 8x16 sprites, sprite table $0000
+        ppu.write_reg(1, 0x1E, &mut cart); // BG + sprites on, left-8 shown
+        ppu.write_oam(0, 0); // Y=0 -> visible from line 1
+        ppu.write_oam(1, 0x10);
+        ppu.write_oam(2, 0);
+        ppu.write_oam(3, 0);
+        write_vram(&mut ppu, &mut cart, 0x3F00, 0x0F);
+        write_vram(&mut ppu, &mut cart, 0x3F11, 0x21); // sprite palette 0, color 1
+        write_vram(&mut ppu, &mut cart, 0x3F12, 0x22); // sprite palette 0, color 2
+        // Line 1: top half of the sprite (rows 0-7 -> page 5, color 1).
+        render_line(&mut ppu, &cart, 1);
+        assert_eq!(pixel(&ppu, 0, 1), PALETTE[0x21], "top half uses R2 page 5");
+        // Line 9: bottom half (rows 8-15 -> page 2, color 2).
+        render_line(&mut ppu, &cart, 9);
+        assert_eq!(
+            pixel(&ppu, 0, 9),
+            PALETTE[0x22],
+            "bottom half uses R0 page 2"
+        );
+    }
+
+    #[test]
+    fn scroll_wraps_from_coarse_y_27_fine_y_7() {
+        // Regression probe: with v/t at coarse (0,27), fine (7,7), line 0
+        // must show fine row 7 of nametable row 27, line 1 fine row 0 of
+        // row 28, ..., line 9 fine row 0 of row 29, line 17 fine row 0 of
+        // row 0 (after the 29 -> 0 wrap).
+        let mut ppu = Ppu::new();
+        let mut cart = Cartridge::empty();
+        for row in 0..8 {
+            cart.chr_write(0x10 + row, 0xFF); // tile 1: color 1
+            cart.chr_write(0x18 + row, 0x00);
+            cart.chr_write(0x20 + row, 0x00); // tile 2: color 2
+            cart.chr_write(0x28 + row, 0xFF);
+            cart.chr_write(0x30 + row, 0xFF); // tile 3: color 3
+            cart.chr_write(0x38 + row, 0xFF);
+        }
+        // Fill both physical nametables (empty() is horizontal mirroring:
+        // $2000/$2400 alias, $2800/$2C00 alias); the 29 -> 0 wrap toggles
+        // into the second one.
+        for base in [0x2000u16, 0x2800] {
+            for row in 0..30u16 {
+                for col in 0..32u16 {
+                    let tile = match row {
+                        28 => 2,
+                        29 => 3,
+                        _ => 1,
+                    };
+                    write_vram(&mut ppu, &mut cart, base + row * 32 + col, tile);
+                }
+            }
+        }
+        write_vram(&mut ppu, &mut cart, 0x3F00, 0x0F);
+        write_vram(&mut ppu, &mut cart, 0x3F01, 0x21);
+        write_vram(&mut ppu, &mut cart, 0x3F02, 0x22);
+        write_vram(&mut ppu, &mut cart, 0x3F03, 0x23);
+        ppu.write_reg(1, 0x0E, &mut cart); // BG on, left-8 shown
+        ppu.write_reg(0, 0x00, &mut cart); // pattern table $0000
+        ppu.v = 0x7368; // fine_y 7, coarse_y 27, coarse_x 0
+        ppu.t = 0x7368;
+        ppu.fine_x = 0;
+        ppu.scanline = 261;
+        ppu.dot = 0;
+        ppu.advance(341 * 262, &cart);
+        let _ = ppu.take_frame();
+        assert_eq!(pixel(&ppu, 128, 0), PALETTE[0x21], "line 0: row 27");
+        assert_eq!(pixel(&ppu, 128, 1), PALETTE[0x22], "line 1: row 28");
+        assert_eq!(pixel(&ppu, 128, 8), PALETTE[0x22], "line 8: row 28");
+        assert_eq!(pixel(&ppu, 128, 9), PALETTE[0x23], "line 9: row 29");
+        assert_eq!(pixel(&ppu, 128, 16), PALETTE[0x23], "line 16: row 29");
+        assert_eq!(pixel(&ppu, 128, 17), PALETTE[0x21], "line 17: row 0");
+        // The first column comes from the dot-328/336 priming of the
+        // previous line; it must not be transparent.
+        assert_eq!(
+            pixel(&ppu, 0, 0),
+            PALETTE[0x21],
+            "line 0 first column: row 27"
+        );
+        assert_eq!(
+            pixel(&ppu, 0, 1),
+            PALETTE[0x22],
+            "line 1 first column: row 28"
+        );
+        assert_eq!(
+            pixel(&ppu, 0, 17),
+            PALETTE[0x21],
+            "line 17 first column: row 0"
+        );
     }
 
     #[test]
