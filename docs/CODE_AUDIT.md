@@ -30,22 +30,22 @@ Tests passing does not clear the findings below: several are baked into golden h
 ### M5. No open-bus behaviour — Confirmed
 `bus.rs:80-93` returns `0` for `$4000-$4014`, `$4018-$5FFF` and other unmapped space; `ppu.rs:288` returns `0` for write-only PPU registers. Hardware returns the last bus value. **Fix:** track last bus value in `Bus` and return it for unmapped/write-only reads.
 
-### M6. Held keys stick on window blur / tab switch — Confirmed
+### M6. Held keys stick on window blur / tab switch — Confirmed, fixed 2026-12-21 (`release_all()` export; `blur`/`visibilitychange` release all keys and clear pad visuals)
 `web/main.js:117-128`: only `keydown`/`keyup` on `window`; no `blur`/`visibilitychange` handler. A `keyup` delivered to another app leaves the bit set in Rust and the pad visual `.on`. **Fix:** release all known codes on `blur`/`visibilitychange` (needs a `release_all()` export, also for M10).
 
-### M8. Audio is unipolar (DC offset) and the lowpass resets every frame — Confirmed
+### M8. Audio is unipolar (DC offset) and the lowpass resets every frame — Confirmed, fixed 2026-12-21 (centred mix, `smooth` persisted in `Emulator`; `89b36e1`)
 `nes-wasm/src/lib.rs:144-158`: output is always `0..32 760`; `web/main.js:34` divides by 32768 → `0.0..1.0`, never negative (~+0.5 DC offset, half the headroom wasted). Separately, `smooth` is re-seeded from the first sample of each frame, so the filter restarts 60×/s. **Fix:** centre the mix (~subtract 16 380 before scaling) and carry `smooth` across calls in `Emulator` state.
 
-### M9. `render()` consumes a frame before validating the canvas — Confirmed
+### M9. `render()` consumes a frame before validating the canvas — Confirmed, fixed 2026-12-21 (context and 256×240 canvas dimensions validated before `run_frame()`; frame dimensions checked after)
 `nes-wasm/src/lib.rs:45-61`: `run_frame()` runs before `get_context`/`dyn_into`/`put_image_data`, so a later failure loses the frame and strands its APU samples. Canvas dimensions are never checked against `256x240`. **Fix:** obtain/validate context and dimensions first.
 
-### M10. Aliased keys share one bit — Confirmed
+### M10. Aliased keys share one bit — Confirmed, fixed 2026-12-21 (per-code `held` array, mask recomputed from held codes)
 `nes-wasm/src/lib.rs:82-91`: `buttons` is a plain bitmask, not per-code refcounts. Holding `ArrowUp`+`KeyW` then releasing `W` clears UP. Same for `Space`/`KeyZ` (A) and `ShiftLeft`/`ShiftRight` (Select). **Fix:** track held codes and recompute the mask.
 
-### M11. Space re-clicks a focused POWER/RESET button — Confirmed
+### M11. Space re-clicks a focused POWER/RESET button — Confirmed, fixed 2026-12-21 (`preventDefault()` on `keyup` for `PREVENT_DEFAULT` codes)
 `web/main.js:117-128`: `preventDefault()` on `keydown` only; Space activates buttons on `keyup` (not blocked), so after clicking POWER/RESET, Space (controller A) also toggles power/resets. **Fix:** also `preventDefault()` on `keyup` for `PREVENT_DEFAULT` codes, or `blur()` the buttons.
 
-### M12. Power-off / reset leave stale audio playing — Confirmed
+### M12. Power-off / reset leave stale audio playing — Confirmed, fixed 2026-12-21 (ring `clear()` + `audio_samples()` drain on power-off and reset)
 `web/main.js:88-100`: neither clears the JS ring (up to 8192 samples ≈ 186 ms) nor drains the APU; the `AudioContext` is not suspended on power-off. Reset re-runs `load_rom` uncaught (see M7). **Fix:** ring `clear()` + drain `audio_samples()` after reload; optionally `ctx.suspend()`.
 
 ### M13. `AudioContext` sample rate is requested, never verified — Uncertain
@@ -65,11 +65,11 @@ Tests passing does not clear the findings below: several are baked into golden h
 - **`nes-core/src/cartridge.rs:70-80, 84-107`** — NES 2.0 headers (flags7 bits 2–3 = `0b10`) are misread via bytes 4/5; unbounded `chr_pages` (up to 255) for MMC1. Fix: reject NES 2.0 explicitly, require power-of-two PRG/CHR page counts.
 - **`nes-core/src/ppu.rs:429-430, 484`** — `Y = 255` sprites never appear on line 0 (top = 256), and line 0 is never evaluated during pre-render. Uncertain hardware semantics (wrap vs off-screen); current tests set `Y = 0xFF` as "off-screen" and don't distinguish. Verify against a hardware-accurate ROM.
 - **`nes-core/src/bus.rs:117-123, 129-147`** — DMA parity derives after the write's own clock, so stepped vs direct `bus.write` may see 513 vs 514 cycles; `clock_dma` discards a leftover single cycle; a second `$4014` write overwrites an in-flight DMA. Harmless only if `Nes` always consumes DMA immediately. Uncertain.
-- **`nes-core/src/nes.rs:93`** — `run_frame()` `.expect("frame was ready")` panics on internal desync. Convert to a proper error.
-- **`nes-core/src/nes.rs:100-102`** — `run_frames(count)` collects every 184,320-byte `Frame`; `count = 10_000` ≈ 1.8 GB. `main.rs` iterates correctly.
+- **`nes-core/src/nes.rs:93`** — `run_frame()` `.expect("frame was ready")` panics on internal desync. Fixed 2026-12-21 (`CpuError::FrameNotReady` + 60,000-step budget). Convert to a proper error.
+- **`nes-core/src/nes.rs:100-102`** — `run_frames(count)` collects every 184,320-byte `Frame`; `count = 10_000` ≈ 1.8 GB. Fixed 2026-12-21 (`run_frames` is a lazy iterator). `main.rs` iterates correctly.
 - **`src/bin/serve.rs:11-20`** — single-threaded, no read timeout (one idle connection stalls all requests); `HEAD` returns a body; directory requests 404 instead of `index.html`. Path traversal itself is safe (`resolve()` canonicalizes and component-checks). Localhost dev server only.
 - **`web/main.js:3`** — top-level `await init()` is uncaught; a wasm fetch failure leaves a dead, silent page.
-- **`nes-wasm/src/lib.rs:119-131`** — `to_rgba` silently truncates via `as_chunks` when `frame.rgb` length ≠ 256×240×3 (PPU always fills it today). Add a `debug_assert_eq!`.
+- **`nes-wasm/src/lib.rs:119-131`** — `to_rgba` silently truncates via `as_chunks` when `frame.rgb` length ≠ 256×240×3 (PPU always fills it today). Fixed 2026-12-21 (`debug_assert_eq!` on RGB length). Add a `debug_assert_eq!`.
 - **`web/index.html:171-188`** — on-screen pad is `aria-hidden` display-only; file input has no visible focus indicator. Accessibility/cosmetic only.
 - **`justfile:13,15-16`** — `wasm-pack --no-opt` ships an unoptimized wasm; `test-web` assumes `node_modules` already installed locally (CI does `npm ci` first).
 - **Docs drift:** `nes-core/roms/README.md:21` references non-existent `02-implied.nes` (should be `01-implied.nes`); README/AGENTS `cargo run` commands need `--bin nes-rs` (see Baseline); PLAN.md:107 still claims 59 unit tests (now 87 total) and a `just final-check` that is no longer warning-free.

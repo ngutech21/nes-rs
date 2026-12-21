@@ -29,7 +29,7 @@ This report lists only what is **still open**. Items from the original analysis 
 
 ## P1 — performance and web correctness
 
-### 1. Background rendering fetches VRAM 4× per pixel
+### 1. Background rendering fetches VRAM 4× per pixel — superseded 2026-12-21 by progressive per-dot rendering (`6b7956b`): `fetch_bg_tile` fetches once per tile into shift registers, `render_pixel` expands per pixel
 
 `nes-core/src/ppu.rs:409` (`background_pixel`) is called once per pixel in `render_scanline`, and every call re-reads the tile byte, attribute byte, and both pattern planes — 4 VRAM fetches per pixel, though the 8 pixels of a tile share the same four values. `render_v` and `fine_x` are fixed for the whole line, so tiles can be fetched once per tile row (~33 fetches) and expanded per pixel. Expected ~8× fewer fetches in the dominant render cost. Sprite rendering already fetches pattern data once per sprite.
 
@@ -43,15 +43,15 @@ This report lists only what is **still open**. Items from the original analysis 
 
 `nes-core/src/ppu.rs:212` (`take_frame`) clones the 184,320-byte framebuffer and hashes all of it; `Emulator::render()` discards the hash, and `nes-wasm/src/lib.rs:119` (`to_rgba`) then allocates a fresh 245 KB `Vec` per frame. Give the wasm adapter a reuse-buffer/no-hash path and cache the RGBA scratch buffer in `Emulator`. The CLI and golden-hash tests keep the current `run_frame()`/`take_frame()` behaviour.
 
-### 4. `Emulator::render()` runs the frame before validating the canvas
+### 4. `Emulator::render()` runs the frame before validating the canvas — fixed 2026-12-21 (context and 256×240 dimensions validated before `run_frame()`, frame dimensions checked after)
 
 `nes-wasm/src/lib.rs:45` calls `nes.run_frame()` (line 48) before `canvas.get_context("2d")` (line 51). A context failure loses a frame and strands its APU samples. Obtain and validate the context first; this is the same class of bug as the already-fixed rAF-loop freeze.
 
-### 5. Mixer is unipolar and its lowpass restarts every frame
+### 5. Mixer is unipolar and its lowpass restarts every frame — fixed 2026-12-21 (centred mix, `smooth` persisted in `Emulator`; `89b36e1`)
 
 `nes-wasm/src/lib.rs:145` (`mix`) seeds `let mut smooth = 0.0f32` per call and clamps to `0.0..32_767.0`, so JS playback (`web/main.js` divides by 32768) sits at 0.0..1.0 with a ~+0.5 DC offset and half the headroom unused, and the one-pole filter restarts 60×/s. Centre the mix (subtract half scale) and persist one `smooth: f32` in `Emulator`.
 
-### 6. Aliased keys share one bit; held keys stick on blur
+### 6. Aliased keys share one bit; held keys stick on blur — fixed 2026-12-21 (per-code `held` array + `release_all()`; `blur`/`visibilitychange` handlers; `keyup` `preventDefault`)
 
 `nes-wasm/src/lib.rs:82` (`press`) stores a single `buttons: u8` bitmask, so holding `ArrowUp` + `KeyW` and releasing `W` clears UP (same for `Space`/`KeyZ`, `ShiftLeft`/`ShiftRight`). Track a held-code set and recompute the mask. Relatedly, `web/main.js:168,175` only handles `keydown`/`keyup` — no `blur`/`visibilitychange` release — and `keyup` does not `preventDefault` for `Space`, so after clicking POWER/RESET, Space (controller A) also toggles power. A `release_all()` export plus blur handling fixes both halves.
 
@@ -59,15 +59,15 @@ This report lists only what is **still open**. Items from the original analysis 
 
 ## P2 — stability and compatibility
 
-### 7. `run_frame()` panics on desync; `run_frames()` can allocate gigabytes
+### 7. `run_frame()` panics on desync; `run_frames()` can allocate gigabytes — fixed 2026-12-21 (`CpuError::FrameNotReady` + 60,000-step budget; `run_frames` is a lazy iterator)
 
 `nes-core/src/nes.rs:89-93`: `take_frame().expect("frame was ready")` panics on an internal desync (provably safe today, but a `Result` costs nothing). `run_frames()` (`nes.rs:100-102`) collects every 184 KB `Frame`; `count = 10_000` is ~1.8 GB and it has exactly one test caller — drop it or make it an iterator. The `while !frame_ready` loop is bounded only by the undocumented invariant that the PPU always signals a frame within 262 scanlines; document it or add a step budget.
 
-### 8. `finish_cpu_step()` silently masks cycle desync
+### 8. `finish_cpu_step()` silently masks cycle desync — fixed 2026-12-21 (`debug_assert!(cpu_access_cycles <= cycles)`; aborted instructions use `abort_cpu_step()` instead of a bogus zero-cycle finish)
 
 `nes-core/src/bus.rs:61`: `cycles.saturating_sub(self.cpu_access_cycles)` hides a case where bus accesses outnumber instruction cycles. Add `debug_assert!(self.cpu_access_cycles <= cycles)` so the invariant is caught by tests instead of masked in production.
 
-### 9. Input bounds are implicit
+### 9. Input bounds are implicit — fixed 2026-12-21 (`read_player` returns `0x40` for `player > 1`; `set_buttons` documents the no-op)
 
 `nes-core/src/input.rs:72` (`read_player`) indexes unchecked — safe only because it is `pub(crate)` and `Bus` passes 0/1. `set_buttons` (`input.rs:51`) silently drops `player > 1`. Make the no-op explicit (return `bool` or document) and, if `read_player` ever becomes public, bound-check it.
 
