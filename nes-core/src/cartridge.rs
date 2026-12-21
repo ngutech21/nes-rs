@@ -549,15 +549,13 @@ impl Cartridge {
 
     /// Physical CHR offset for an MMC5 address. `sprite` selects the fetch
     /// kind: in 8x16 sprite mode (PPUCTRL bit 5 with PPUMASK bits 3|4 set)
-    /// sprite fetches use the eight 1 KiB banks $5120-$5127 while background
-    /// fetches use $5128-$512B, each covering a 2 KiB unit selected by
-    /// PPU A12 (see `NESDev` "CHR select $5120-$512B").
+    /// background fetches use $5128-$512B instead of $5120-$5127 (see
+    /// `NESDev` "CHR select $5120-$512B"). Sprite fetches use the normal
+    /// $5120-$5127 mapping, honouring the CHR mode window like any other
+    /// fetch — hardcoding a 1 KiB window there duplicated the second half
+    /// of every larger unit (Street Fighter II demo's fighters).
     fn mmc5_chr_index(&self, mmc5: &Mmc5, addr: u16, sprite: bool) -> usize {
-        if mmc5.sprite_size16 && mmc5.substitutions {
-            if sprite {
-                let bank = mmc5.chr_banks[(addr >> 10) as usize];
-                return (usize::from(bank) * 0x400 + (addr as usize & 0x3FF)) % self.chr.len();
-            }
+        if mmc5.sprite_size16 && mmc5.substitutions && !sprite {
             let (window, k) = Self::chr_window(mmc5.chr_mode);
             let reg = 8 + match k {
                 0 => usize::from((addr >> 10) & 3),
@@ -1393,6 +1391,27 @@ mod tests {
         cart.mmc5_ppu_write(0x2001, 0x18);
         cart.mmc5_ppu_write(0x2009, 0x00);
         assert_eq!(cart.chr_read(0x0000, false), 2);
+    }
+
+    #[test]
+    fn mmc5_8x16_sprites_honour_the_chr_mode_window() {
+        // Regression: sprite fetches hardcoded a 1 KiB window, so in 2 KiB
+        // mode every sprite unit rendered its second half twice and never
+        // showed the first half (garbled Street Fighter II demo fighters).
+        let mut cart = marked_mmc5_cart(1, 4); // 32 pages of 1 KiB
+        cart.mmc5_ppu_write(0x2000, 0x20); // 8x16 sprites
+        cart.mmc5_ppu_write(0x2001, 0x18); // substitutions on
+        // 2 KiB mode: $5121 maps $0000-$07FF to unit 3 (pages 6-7).
+        cart.mmc5_write(0x5101, 2);
+        cart.mmc5_write(0x5121, 3);
+        assert_eq!(cart.chr_read(0x0000, true), 6);
+        assert_eq!(cart.chr_read(0x0400, true), 7);
+        assert_eq!(cart.chr_read(0x0800, true), 0); // $5123 still 0
+        // 4 KiB mode: $5123 maps $0000-$0FFF to unit 2 (pages 8-11).
+        cart.mmc5_write(0x5101, 1);
+        cart.mmc5_write(0x5123, 2);
+        assert_eq!(cart.chr_read(0x0000, true), 8);
+        assert_eq!(cart.chr_read(0x0C00, true), 11);
     }
 
     #[test]
