@@ -32,7 +32,7 @@ jobs:
       - name: Stage site
         run: |
           mkdir -p _site/fonts _site/pkg
-          cp web/index.html web/main.js _site/
+          cp web/index.html web/main.js web/version.js _site/
           cp web/fonts/* _site/fonts/
           cp web/pkg/nes_wasm.js web/pkg/nes_wasm_bg.wasm _site/pkg/
       - name: Setup Pages

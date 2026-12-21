@@ -1,5 +1,6 @@
 /target
 /web/pkg
+/web/version.js
 node_modules
 /tmp
 /.tools

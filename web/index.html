@@ -199,6 +199,12 @@
     background: #1e1e1e; border-radius: 6px; padding: 10px 14px;
     text-align: center; line-height: 2.2; max-width: 92vw;
   }
+  /* Deployed commit, baked into version.js by `just build-web`. */
+  .version {
+    position: fixed; right: 12px; bottom: 12px; margin: 0;
+    font-size: 8px; letter-spacing: 1px; color: #777; pointer-events: none;
+  }
+  .version::before { content: 'BUILD '; }
 </style>
 </head>
 <body>
@@ -261,6 +267,8 @@
   <p class="keys">ARROWS/WASD MOVE &middot; Z/SPACE = A &middot; X = B &middot; ENTER = START &middot; SHIFT = SELECT</p>
 </section>
 
+<p class="version" id="version">DEV</p>
+<script src="version.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

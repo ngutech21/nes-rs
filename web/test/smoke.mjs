@@ -4,6 +4,7 @@
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,10 @@ page.on('pageerror', (error) => errors.push(String(error)));
 // goto resolves after main.js finishes, and its top-level await on init()
 // guarantees the wasm bundle is ready before we touch it.
 await page.goto(baseURL);
+
+const expectedCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+const displayedCommit = await page.evaluate(() => document.getElementById('version')?.textContent);
+check('corner shows the deployed commit SHA', displayedCommit === expectedCommit, `displayed=${displayedCommit} expected=${expectedCommit}`);
 
 const invalidRomError = await page.evaluate(async () => {
   const { Emulator } = await import('/pkg/nes_wasm.js');
