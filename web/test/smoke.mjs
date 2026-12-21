@@ -70,6 +70,18 @@ const expectedCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { e
 const displayedCommit = await page.evaluate(() => document.getElementById('version')?.textContent);
 check('corner shows the deployed commit SHA', displayedCommit === expectedCommit, `displayed=${displayedCommit} expected=${expectedCommit}`);
 
+const screenAspect = await page.evaluate(() => {
+  const canvas = document.getElementById('screen');
+  return canvas.clientWidth / canvas.clientHeight;
+});
+check('screen displays at 4:3', Math.abs(screenAspect - 4 / 3) < 0.01, `ratio=${screenAspect.toFixed(4)}`);
+
+const controlsBelowScreen = await page.evaluate(() => {
+  const screen = document.getElementById('screen').getBoundingClientRect();
+  return ['power', 'reset'].every((id) => document.getElementById(id).getBoundingClientRect().top >= screen.bottom);
+});
+check('power and reset sit below the screen', controlsBelowScreen);
+
 const invalidRomError = await page.evaluate(async () => {
   const { Emulator } = await import('/pkg/nes_wasm.js');
   try {

@@ -24,7 +24,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1200px 600px at 50% -10%, #2b2b2b, #141414 60%);
+    background: radial-gradient(1200px 600px at 50% -10%, #777777, #454545 60%, #333333);
     color: #eee;
     font-family: var(--pixel);
     display: flex;
@@ -59,71 +59,48 @@
     border-radius: 3px;
     box-shadow: inset 0 3px 4px #000;
   }
-  .cart .hint { font-size: 8px; color: #9a9a9a; letter-spacing: 1px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cart .hint { font-size: 8px; color: #d8d8d8; letter-spacing: 1px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Dedicated status line: wraps instead of truncating, and reserves a line
      so errors/loading do not shift the layout. hint stays the cart name. */
-  .cart .status { font-size: 8px; color: #9a9a9a; letter-spacing: 1px; max-width: 320px; margin: 0; text-align: center; line-height: 1.6; min-height: 13px; overflow-wrap: anywhere; }
+  .cart .status { font-size: 8px; color: #d8d8d8; letter-spacing: 1px; max-width: 320px; margin: 0; text-align: center; line-height: 1.6; min-height: 13px; overflow-wrap: anywhere; }
   .cart .status.error { color: #ff6b6b; }
 
-  /* console chassis: wide CRT shell in matte, warm, speckled plastic */
+  /* CRT shell: near-square, matte charcoal plastic like a Trinitron. The
+     screen fills the bezel; brand and controls live below it. */
   .console {
-    width: min(1024px, 96vw);
+    width: min(880px, 96vw);
     background-image:
-      radial-gradient(rgba(0, 0, 0, .06) 1px, transparent 1px),
-      linear-gradient(#d6cfc0, #b8b0a0 55%, #9e968a);
-    background-size: 5px 5px, auto;
-    border-radius: 18px;
-    padding: 18px 28px 30px;
-    box-shadow: 0 24px 48px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -3px 6px rgba(0, 0, 0, .12), inset 0 0 0 1px rgba(0, 0, 0, .18);
-    color: var(--charcoal);
+      radial-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
+      radial-gradient(rgba(0, 0, 0, .18) 1px, transparent 1px),
+      linear-gradient(165deg, #3d3d3d, #262626 55%, #191919);
+    background-size: 5px 5px, 5px 5px, auto;
+    background-position: 0 0, 2px 2px, 0 0;
+    border: 1px solid #000;
+    border-radius: 26px 26px 18px 18px;
+    padding: 14px 16px 16px;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -3px 6px rgba(0, 0, 0, .35);
+    color: #d8d8d8;
   }
-  .deck { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-  .speaker {
-    flex: 1; height: 34px; border-radius: 4px;
-    background:
-      radial-gradient(circle at 3px 3px, #2a2a2a 2.2px, #555 2.6px, transparent 3.2px) 0 0 / 10px 10px,
-      linear-gradient(#a89f92, #8f877a);
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .45), inset 0 -1px 0 rgba(255, 255, 255, .35);
-  }
-  .pill {
-    font-family: var(--pixel); font-size: 8px; letter-spacing: 1px;
-    color: #eee; background: linear-gradient(#3d3d3d, #1f1f1f);
-    border: 1px solid #000; border-radius: 4px;
-    padding: 9px 12px; cursor: pointer;
-    box-shadow: 0 2px 0 #000;
-  }
-  .pill:active { transform: translateY(2px); box-shadow: none; }
-  .led-box { display: flex; flex-direction: column; align-items: center; gap: 5px; margin-left: auto; }
-  .led { width: 10px; height: 10px; border-radius: 50%; background: #5a1515; box-shadow: inset 0 1px 2px #000; }
-  .led.on { background: var(--red); box-shadow: 0 0 8px 2px rgba(212, 0, 0, .8); }
-  .led-box small { font-size: 7px; color: #555; letter-spacing: 1px; }
 
   .bezel {
-    position: relative;
-    background: #101010;
-    border-radius: 16px;
-    padding: 18px 26px 34px;
-    box-shadow: inset 0 4px 14px #000, 0 1px 0 #e6e6e6;
+    background: #0b0b0b;
+    border-radius: 14px;
+    /* Thin frame around the tube: the screen is the dominant element. */
+    padding: 10px 12px;
+    box-shadow: inset 0 3px 10px #000, 0 1px 0 rgba(255, 255, 255, .08);
   }
-  .screw {
-    position: absolute; width: 11px; height: 11px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #b9b9b9, #6e6e6e 60%, #3c3c3c);
-    box-shadow: inset 0 1px 2px rgba(255, 255, 255, .5), inset 0 -1px 2px rgba(0, 0, 0, .6), 0 1px 2px rgba(0, 0, 0, .6);
-  }
-  .screw::after { content: ''; position: absolute; left: 1px; right: 1px; top: 50%; height: 1.5px; margin-top: -1px; background: #222; transform: rotate(38deg); }
-  .screw.tl { top: 8px; left: 10px; } .screw.tr { top: 8px; right: 10px; }
-  .screw.bl { bottom: 10px; left: 10px; } .screw.br { bottom: 10px; right: 10px; }
-  /* 768px = 256 x 3, so the scanline/grille period (3px) aligns with a source
-     pixel at full size; smaller viewports scale fluidly below 3x. */
-  .screen { position: relative; max-width: 768px; margin: 0 auto; }
+  /* Fluid: the screen fills the bezel at any viewport width. */
+  .screen { position: relative; }
+  /* Internal frame is 256x240 (16:15); display it stretched to 4:3,
+     as an NTSC TV did — the framebuffer itself is unchanged. */
   .screen canvas {
-    display: block; width: 100%; aspect-ratio: 256 / 240;
+    display: block; width: 100%; aspect-ratio: 4 / 3;
     image-rendering: pixelated;
     background: #000;
-    border-radius: 14px;
+    border-radius: 20px;
     filter: saturate(1.12) brightness(1.04) contrast(1.02);
   }
-  .screen div { position: absolute; inset: 0; border-radius: 14px; pointer-events: none; }
+  .screen div { position: absolute; inset: 0; border-radius: 20px; pointer-events: none; }
   .scanlines { background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px); animation: crt-flicker 5s steps(1) infinite; }
   .grille { background: repeating-linear-gradient(to right, rgba(255, 40, 40, .05) 0 1px, rgba(40, 255, 40, .035) 1px 2px, rgba(40, 40, 255, .05) 2px 3px); }
   .vignette { background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, .28) 82%, rgba(0, 0, 0, .55)); }
@@ -142,58 +119,115 @@
   @keyframes crt-noise { 0% { background-position: 0 0; } 33% { background-position: -40px 30px; } 66% { background-position: 25px -35px; } 100% { background-position: 0 0; } }
   @media (prefers-reduced-motion: reduce) { .scanlines, .noise { animation: none; } }
 
-  .tuner {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-    margin-top: 18px; padding-top: 14px;
-    border-top: 1px solid rgba(0, 0, 0, .25);
+  .brand {
+    margin: 14px 0 10px; text-align: center;
+    font-size: 15px; letter-spacing: 6px; color: #c9c9c9;
+    text-shadow: 0 1px 0 #000, 0 -1px 0 rgba(255, 255, 255, .15);
   }
-  .badge { display: flex; flex-direction: column; gap: 5px; }
-  .badge strong { font-size: 13px; letter-spacing: 3px; color: #33302a; }
-  .badge small { font-size: 7px; letter-spacing: 2px; color: #6b655a; }
-  .knobs { display: flex; align-items: flex-start; gap: 22px; }
-  .knob-col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-  .knob {
-    position: relative; width: 38px; height: 38px; border-radius: 50%;
-    background: radial-gradient(circle at 38% 32%, #6a6a6a, #2b2b2b 65%, #171717);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, .5), inset 0 1px 1px rgba(255, 255, 255, .35), inset 0 -3px 5px rgba(0, 0, 0, .55);
-  }
-  .knob::after { content: ''; position: absolute; left: 50%; top: 3px; width: 2px; height: 11px; margin-left: -1px; background: #e8e8e8; }
-  .knob.ch::after { transform: rotate(-40deg); }
-  .knob.vol::after { transform: rotate(35deg); }
-  .knob-col small, .ant { font-size: 7px; letter-spacing: 1px; color: #5d574c; }
-  .ant { align-self: center; padding-bottom: 16px; }
+  .brand small { display: block; margin-top: 6px; font-size: 7px; letter-spacing: 2px; color: #a8a8a8; }
 
-  /* controller pad */
+  /* Recessed bottom control strip: speaker grille left, buttons right,
+     as on the reference set. */
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
+    padding: 12px 14px;
+    background: linear-gradient(#2e2e2e, #1c1c1c);
+    border: 1px solid #000; border-radius: 10px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  .speaker {
+    flex: 1 1 140px; height: 34px; border-radius: 4px;
+    background: repeating-linear-gradient(to bottom, #111 0 2px, #3a3a3a 2px 5px);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), inset 0 -1px 0 rgba(255, 255, 255, .1);
+  }
+  .button-row { display: flex; flex: 1 1 auto; justify-content: center; gap: 10px; }
+  .tv-btn {
+    font-family: var(--pixel); font-size: 8px; letter-spacing: 1px;
+    min-width: 68px; min-height: 34px; padding: 10px 12px;
+    color: #d8d8d8; background: linear-gradient(#3f3f3f, #222);
+    border: 1px solid #000; border-radius: 4px; cursor: pointer;
+    box-shadow: 0 2px 0 #000, inset 0 1px 0 rgba(255, 255, 255, .2);
+  }
+  .tv-btn.power { color: #8be89b; }
+  .tv-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+  .tv-btn:focus-visible { outline: 2px solid #7fd4ff; outline-offset: 2px; }
+  .led-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .led { width: 10px; height: 10px; border-radius: 50%; background: #5a1515; box-shadow: inset 0 1px 2px #000; }
+  .led.on { background: var(--red); box-shadow: 0 0 8px 2px rgba(212, 0, 0, .8); }
+  .led-box small { font-size: 7px; color: #9a9a9a; letter-spacing: 1px; }
+  @media (max-width: 560px) {
+    .console { padding: 10px; }
+    .bezel { padding: 8px; }
+    .speaker { flex-basis: 100%; }
+    .button-row { flex-basis: 100%; }
+  }
+
+  /* Controller: light-grey shell, dark faceplate, black D-pad in a white
+     well, grey SELECT/START pill, red A/B on white squares. */
   .pad-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
   .pad {
-    width: min(360px, 92vw); height: 132px;
-    background: linear-gradient(#cfcfcf, #9a9a9a);
-    border-radius: 12px;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, .5), inset 0 2px 0 #e8e8e8;
-    display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center;
-    padding: 0 24px;
+    position: relative; width: min(560px, 94vw);
+    background: linear-gradient(#ddd9d0, #b8b4ab 70%, #a8a49c);
+    border: 1px solid #8f8b82; border-radius: 14px;
+    box-shadow: 0 12px 24px rgba(0, 0, 0, .45), inset 0 2px 0 #fff, inset 0 -6px 10px rgba(0, 0, 0, .18);
+    padding: 10px;
   }
-  .dpad { position: relative; width: 92px; height: 92px; justify-self: center; }
-  .dpad::after { content: ''; position: absolute; inset: 34px; background: #1b1b1b; }
-  .dpad span { position: absolute; background: #1b1b1b; }
-  .dpad .u { left: 34px; top: 0; width: 24px; height: 36px; border-radius: 4px 4px 0 0; }
-  .dpad .d { left: 34px; bottom: 0; width: 24px; height: 36px; border-radius: 0 0 4px 4px; }
-  .dpad .l { top: 34px; left: 0; width: 36px; height: 24px; border-radius: 4px 0 0 4px; }
-  .dpad .r { top: 34px; right: 0; width: 36px; height: 24px; border-radius: 0 4px 4px 0; }
-  .dpad span.on { background: #565656; }
-  .mid { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-  .mini { width: 46px; height: 12px; background: #242424; border-radius: 6px; box-shadow: inset 0 2px 3px #000; }
-  .mini.on { background: #6a6a6a; }
-  .mid small { font-size: 7px; color: #4a4a4a; letter-spacing: 1px; }
-  .ab { display: flex; gap: 20px; justify-self: center; }
+  .pad::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 5px; height: 1px; background: rgba(0, 0, 0, .25); }
+  .face {
+    display: grid; grid-template-columns: 1fr 1.25fr 1fr; align-items: center;
+    padding: 16px 20px;
+    background: linear-gradient(#343434, #242424);
+    border-radius: 8px;
+    box-shadow: inset 0 2px 6px #000, inset 0 1px 0 rgba(255, 255, 255, .1);
+  }
+  .dpad { position: relative; width: 96px; height: 96px; justify-self: center; }
+  .dpad::before { content: ''; position: absolute; inset: -7px; background: #e8e6e0; border-radius: 10px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .15); }
+  .dpad::after { content: ''; position: absolute; inset: 36px; border-radius: 50%; background: radial-gradient(circle at 38% 32%, #3a3a3a, #111); box-shadow: inset 0 1px 2px #000; }
+  .dpad span {
+    position: absolute; z-index: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: #555; background: linear-gradient(#2e2e2e, #151515);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), inset 0 -2px 3px rgba(0, 0, 0, .6);
+  }
+  .dpad .u { left: 36px; top: 0; width: 24px; height: 36px; border-radius: 4px 4px 0 0; }
+  .dpad .d { left: 36px; bottom: 0; width: 24px; height: 36px; border-radius: 0 0 4px 4px; }
+  .dpad .l { top: 36px; left: 0; width: 36px; height: 24px; border-radius: 4px 0 0 4px; }
+  .dpad .r { top: 36px; right: 0; width: 36px; height: 24px; border-radius: 0 4px 4px 0; }
+  .dpad span.on { color: #999; background: #3d3d3d; }
+  .dpad .u.on { transform: translateY(2px); } .dpad .d.on { transform: translateY(-2px); }
+  .dpad .l.on { transform: translateX(2px); } .dpad .r.on { transform: translateX(-2px); }
+  .mid { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .stripe { width: 130px; height: 12px; background: #9a9a9a; border-radius: 6px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 2px rgba(0, 0, 0, .25); }
+  .ss-labels { display: flex; gap: 36px; }
+  .ss-labels span { width: 52px; text-align: center; font-size: 9px; letter-spacing: 2px; color: #d93a2e; }
+  .ss-pill { display: flex; gap: 36px; padding: 10px 14px; background: #e8e6e0; border-radius: 10px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .15); }
+  .mini { width: 52px; height: 18px; background: linear-gradient(#333, #111); border-radius: 9px; box-shadow: 0 2px 3px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .25); }
+  .mini.on { transform: translateY(1px); filter: brightness(1.4); }
+  .ab { display: flex; flex-direction: column; align-items: center; gap: 8px; justify-self: center; }
+  .nintendo { margin: 0; font-size: 14px; letter-spacing: 1px; color: #d93a2e; }
+  .ab-row { display: flex; gap: 16px; }
   .ab-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .ab-square { display: grid; place-items: center; width: 64px; height: 64px; background: #e8e6e0; border-radius: 8px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .15); }
   .round {
-    width: 46px; height: 46px; border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #ff4b4b, #a00000);
+    width: 48px; height: 48px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ff4b4b, #c01010 60%, #a00000);
     box-shadow: 0 3px 6px rgba(0, 0, 0, .5), inset 0 -3px 6px rgba(0, 0, 0, .4);
   }
   .round.on { transform: translateY(2px); filter: brightness(1.35); box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
-  .ab-col small { font-size: 8px; color: #4a4a4a; }
+  .ab-col small { font-size: 11px; color: #d93a2e; }
+  @media (max-width: 560px) {
+    .face { padding: 12px; }
+    .dpad { width: 72px; height: 72px; }
+    .dpad::after { inset: 24px; }
+    .dpad .u, .dpad .d { left: 24px; }
+    .dpad .l, .dpad .r { top: 24px; }
+    .stripe { width: 84px; }
+    .ss-labels, .ss-pill { gap: 24px; }
+    .mini, .ss-labels span { width: 38px; }
+    .ss-labels span { font-size: 7px; }
+    .ab-square { width: 52px; height: 52px; }
+    .round { width: 38px; height: 38px; }
+    .nintendo { font-size: 11px; }
+  }
   .keys {
     font-size: 8px; color: #9a9a9a; letter-spacing: 1px;
     background: #1e1e1e; border-radius: 6px; padding: 10px 14px;
@@ -202,7 +236,7 @@
   /* Deployed commit, baked into version.js by `just build-web`. */
   .version {
     position: fixed; right: 12px; bottom: 12px; margin: 0;
-    font-size: 8px; letter-spacing: 1px; color: #777; pointer-events: none;
+    font-size: 8px; letter-spacing: 1px; color: #c8c8c8; pointer-events: none;
   }
   .version::before { content: 'BUILD '; }
 </style>
@@ -219,15 +253,7 @@
 </label>
 
 <main class="console">
-  <div class="deck">
-    <div class="speaker" aria-hidden="true"></div>
-    <button id="power" class="pill" type="button">POWER</button>
-    <button id="reset" class="pill" type="button">RESET</button>
-    <div class="led-box"><span id="led" class="led"></span><small>POWER</small></div>
-  </div>
   <div class="bezel">
-    <span class="screw tl" aria-hidden="true"></span><span class="screw tr" aria-hidden="true"></span>
-    <span class="screw bl" aria-hidden="true"></span><span class="screw br" aria-hidden="true"></span>
     <div class="screen">
       <canvas id="screen" width="256" height="240"></canvas>
       <div class="scanlines" aria-hidden="true"></div>
@@ -237,31 +263,42 @@
       <div class="noise" aria-hidden="true"></div>
     </div>
   </div>
-  <div class="tuner" aria-hidden="true">
-    <div class="badge"><strong>NES-RS</strong><small>COLOR TV &middot; MODEL NES-001</small></div>
-    <div class="knobs">
-      <div class="knob-col"><span class="knob ch"></span><small>CH</small></div>
-      <div class="knob-col"><span class="knob vol"></span><small>VOL</small></div>
-      <span class="ant">ANT</span>
+  <p class="brand">NES-RS<small>COLOR TV &middot; MODEL NES-001</small></p>
+  <div class="controls">
+    <div class="speaker" aria-hidden="true"></div>
+    <div class="button-row">
+      <button id="reset" class="tv-btn" type="button">RESET</button>
+      <button id="power" class="tv-btn power" type="button">POWER</button>
+      <div class="led-box"><span id="led" class="led"></span><small>POWER</small></div>
     </div>
   </div>
 </main>
 
 <section class="pad-wrap">
   <div class="pad" aria-hidden="true">
-    <div class="dpad">
-      <span class="u" data-btn="up"></span>
-      <span class="d" data-btn="down"></span>
-      <span class="l" data-btn="left"></span>
-      <span class="r" data-btn="right"></span>
-    </div>
-    <div class="mid">
-      <span class="mini" data-btn="select"></span><small>SELECT</small>
-      <span class="mini" data-btn="start"></span><small>START</small>
-    </div>
-    <div class="ab">
-      <div class="ab-col"><span class="round" data-btn="b"></span><small>B</small></div>
-      <div class="ab-col"><span class="round" data-btn="a"></span><small>A</small></div>
+    <div class="face">
+      <div class="dpad">
+        <span class="u" data-btn="up">&#9650;</span>
+        <span class="d" data-btn="down">&#9660;</span>
+        <span class="l" data-btn="left">&#9664;</span>
+        <span class="r" data-btn="right">&#9654;</span>
+      </div>
+      <div class="mid">
+        <span class="stripe"></span>
+        <span class="stripe"></span>
+        <div class="ss-labels"><span>SELECT</span><span>START</span></div>
+        <div class="ss-pill">
+          <span class="mini" data-btn="select"></span>
+          <span class="mini" data-btn="start"></span>
+        </div>
+      </div>
+      <div class="ab">
+        <p class="nintendo">Nintendo</p>
+        <div class="ab-row">
+          <div class="ab-col"><span class="ab-square"><span class="round" data-btn="b"></span></span><small>B</small></div>
+          <div class="ab-col"><span class="ab-square"><span class="round" data-btn="a"></span></span><small>A</small></div>
+        </div>
+      </div>
     </div>
   </div>
   <p class="keys">ARROWS/WASD MOVE &middot; Z/SPACE = A &middot; X = B &middot; ENTER = START &middot; SHIFT = SELECT</p>
