@@ -24,7 +24,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1200px 600px at 50% -10%, #777777, #454545 60%, #333333);
+    background: radial-gradient(1200px 600px at 50% -10%, #b5b5b5, #8a8a8a 60%, #6f6f6f);
     color: #eee;
     font-family: var(--pixel);
     display: flex;
@@ -33,28 +33,28 @@
     gap: 22px;
     padding: 32px 16px 56px;
   }
-  h1 {
-    margin: 0;
-    font-size: 18px;
-    letter-spacing: 2px;
-    color: #fff;
-    background: var(--red);
-    padding: 12px 16px;
-    border-radius: 4px;
-    box-shadow: 0 4px 0 #7e0000;
-  }
 
-  /* cartridge slot */
+  /* Cartridge: light-grey shell, black label, red wordmark — it drops into
+     the black slot on the console's top edge. */
   .cart { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
   .cart input { position: absolute; opacity: 0; }
   .cart .cartridge {
-    width: 170px; height: 44px;
-    border: 2px solid #4c4c4c; border-bottom: none;
-    border-radius: 6px 6px 0 0;
-    background: repeating-linear-gradient(90deg, #7d7d7d 0 6px, #8f8f8f 6px 12px);
+    position: relative; overflow: hidden;
+    width: 240px; height: 88px;
+    background: linear-gradient(#dedad2, #b8b4ab 70%, #a8a49c);
+    border: 1px solid #8f8b82; border-radius: 6px 6px 3px 3px;
+    box-shadow: 0 8px 16px rgba(0, 0, 0, .45), inset 0 2px 0 #fff, inset 0 -8px 12px rgba(0, 0, 0, .18);
+  }
+  .cart .cartridge::before {
+    content: ''; position: absolute; left: 12px; right: 12px; top: 12px; bottom: 14px;
+    background: #1d1d1d; border-radius: 3px; box-shadow: inset 0 2px 5px #000;
+  }
+  .cart .cartridge::after {
+    content: 'Nintendo'; position: absolute; left: 18px; top: 22px;
+    font-size: 11px; letter-spacing: 1px; color: #d40000; text-shadow: 0 1px 0 #000;
   }
   .cart .slot {
-    width: 230px; height: 14px;
+    width: 300px; height: 12px;
     background: var(--black);
     border-radius: 3px;
     box-shadow: inset 0 3px 4px #000;
@@ -66,8 +66,8 @@
   .cart .status.error { color: #ff6b6b; }
 
   /* CRT shell: near-square, matte charcoal plastic like a Trinitron. The
-     screen fills the bezel; brand and controls live below it. */
-  .console {
+     screen fills the bezel; brand and tuner live below it. */
+  .tv {
     width: min(880px, 96vw);
     background-image:
       radial-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
@@ -89,6 +89,41 @@
     padding: 10px 12px;
     box-shadow: inset 0 3px 10px #000, 0 1px 0 rgba(255, 255, 255, .08);
   }
+  .tv-brand {
+    margin: 14px 0 10px; text-align: center;
+    font-size: 15px; letter-spacing: 6px; color: #c9c9c9;
+    text-shadow: 0 1px 0 #000, 0 -1px 0 rgba(255, 255, 255, .15);
+  }
+  .tv-brand small { display: block; margin-top: 6px; font-size: 7px; letter-spacing: 2px; color: #a8a8a8; }
+
+  /* Recessed bottom control strip: speaker grille left, tuner knobs right,
+     as on the reference set. Decorative only — POWER/RESET live on the NES. */
+  .tv-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
+    padding: 12px 14px;
+    background: linear-gradient(#2e2e2e, #1c1c1c);
+    border: 1px solid #000; border-radius: 10px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  .speaker {
+    flex: 1 1 140px; height: 34px; border-radius: 4px;
+    background: repeating-linear-gradient(to bottom, #111 0 2px, #3a3a3a 2px 5px);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), inset 0 -1px 0 rgba(255, 255, 255, .1);
+  }
+  .tuner { display: flex; gap: 16px; }
+  .knob { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .knob i {
+    position: relative; display: block; width: 44px; height: 44px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #4a4a4a, #222);
+    border: 1px solid #000;
+    box-shadow: 0 2px 0 #000, inset 0 1px 0 rgba(255, 255, 255, .25), inset 0 -4px 6px rgba(0, 0, 0, .5);
+  }
+  .knob i::after {
+    content: ''; position: absolute; left: 50%; top: 4px; width: 3px; height: 12px;
+    background: #bbb; transform: translateX(-50%) rotate(-35deg); transform-origin: 50% 18px;
+  }
+  .knob.vol i::after { transform: translateX(-50%) rotate(40deg); }
+  .knob small { font-size: 7px; color: #9a9a9a; letter-spacing: 1px; }
   /* Fluid: the screen fills the bezel at any viewport width. */
   .screen { position: relative; }
   /* Internal frame is 256x240 (16:15); display it stretched to 4:3,
@@ -119,47 +154,63 @@
   @keyframes crt-noise { 0% { background-position: 0 0; } 33% { background-position: -40px 30px; } 66% { background-position: 25px -35px; } 100% { background-position: 0 0; } }
   @media (prefers-reduced-motion: reduce) { .scanlines, .noise { animation: none; } }
 
-  .brand {
-    margin: 14px 0 10px; text-align: center;
-    font-size: 15px; letter-spacing: 6px; color: #c9c9c9;
-    text-shadow: 0 1px 0 #000, 0 -1px 0 rgba(255, 255, 255, .15);
+  /* NES deck, front view: light cartridge-door panel over a darker grey
+     front, sides tapering in toward the bottom. */
+  .console {
+    /* 70% of the 880px TV width. */
+    width: min(616px, 96vw);
+    clip-path: polygon(0 0, 100% 0, 98% 100%, 2% 100%);
+    filter: drop-shadow(0 22px 28px rgba(0, 0, 0, .55));
+    color: #2b2b2b;
   }
-  .brand small { display: block; margin-top: 6px; font-size: 7px; letter-spacing: 2px; color: #a8a8a8; }
-
-  /* Recessed bottom control strip: speaker grille left, buttons right,
-     as on the reference set. */
+  .door {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 26px 14px;
+    background: linear-gradient(#ddd9d0, #c9c5bc);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, .15);
+  }
+  .brand { margin: 0; font-size: 16px; letter-spacing: 1px; color: #c1271d; }
+  .brand small { display: block; margin-top: 5px; font-size: 8px; letter-spacing: 3px; color: #c1271d; }
+  .shroud {
+    width: min(200px, 42%); height: 24px; flex: none;
+    background: repeating-linear-gradient(to bottom, #141414 0 3px, #333 3px 6px);
+    border-radius: 2px; box-shadow: inset 0 2px 4px #000, inset 0 -1px 0 rgba(255, 255, 255, .12);
+  }
   .controls {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
-    padding: 12px 14px;
-    background: linear-gradient(#2e2e2e, #1c1c1c);
-    border: 1px solid #000; border-radius: 10px;
-    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 18px 26px 22px;
+    background: linear-gradient(#7d7d7d, #636363);
+    border-top: 1px solid rgba(0, 0, 0, .35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
   }
-  .speaker {
-    flex: 1 1 140px; height: 34px; border-radius: 4px;
-    background: repeating-linear-gradient(to bottom, #111 0 2px, #3a3a3a 2px 5px);
-    box-shadow: inset 0 2px 5px rgba(0, 0, 0, .6), inset 0 -1px 0 rgba(255, 255, 255, .1);
-  }
-  .button-row { display: flex; flex: 1 1 auto; justify-content: center; gap: 10px; }
+  .button-row { display: flex; align-items: center; gap: 12px; }
   .tv-btn {
-    font-family: var(--pixel); font-size: 8px; letter-spacing: 1px;
-    min-width: 68px; min-height: 34px; padding: 10px 12px;
-    color: #d8d8d8; background: linear-gradient(#3f3f3f, #222);
-    border: 1px solid #000; border-radius: 4px; cursor: pointer;
-    box-shadow: 0 2px 0 #000, inset 0 1px 0 rgba(255, 255, 255, .2);
+    font-family: var(--pixel); font-size: 9px; letter-spacing: 1px;
+    min-width: 84px; min-height: 30px; padding: 10px 12px;
+    color: #c1271d; background: linear-gradient(#c9c6bf, #a8a49c);
+    border: 1px solid #555; border-radius: 2px; cursor: pointer;
+    box-shadow: 0 2px 0 #444, inset 0 1px 0 #fff;
   }
-  .tv-btn.power { color: #8be89b; }
-  .tv-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+  .tv-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #fff; }
   .tv-btn:focus-visible { outline: 2px solid #7fd4ff; outline-offset: 2px; }
-  .led-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-  .led { width: 10px; height: 10px; border-radius: 50%; background: #5a1515; box-shadow: inset 0 1px 2px #000; }
+  .led { width: 10px; height: 10px; flex: none; border-radius: 2px; background: #4a1515; box-shadow: inset 0 1px 2px #000; }
   .led.on { background: var(--red); box-shadow: 0 0 8px 2px rgba(212, 0, 0, .8); }
-  .led-box small { font-size: 7px; color: #9a9a9a; letter-spacing: 1px; }
+  .ports { display: flex; gap: 14px; }
+  .port { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .port small { font-size: 9px; color: #c1271d; letter-spacing: 1px; }
+  .port .socket {
+    width: 56px; height: 48px;
+    background: #1d1d1d; border: 2px solid #e8e6e0; border-radius: 6px;
+    box-shadow: inset 0 3px 7px #000, 0 1px 0 rgba(255, 255, 255, .25);
+  }
   @media (max-width: 560px) {
-    .console { padding: 10px; }
+    .tv { padding: 10px; }
     .bezel { padding: 8px; }
-    .speaker { flex-basis: 100%; }
-    .button-row { flex-basis: 100%; }
+    .speaker, .tuner { flex-basis: 100%; }
+    .tuner { justify-content: center; }
+    .door, .controls { padding-left: 14px; padding-right: 14px; }
+    .shroud { width: 110px; }
+    .port .socket { width: 44px; height: 38px; }
   }
 
   /* Controller: light-grey shell, dark faceplate, black D-pad in a white
@@ -242,17 +293,7 @@
 </style>
 </head>
 <body>
-<h1>NES-RS</h1>
-
-<label class="cart" for="rom">
-  <span class="cartridge" aria-hidden="true"></span>
-  <span class="slot" aria-hidden="true"></span>
-  <span class="hint" id="cart-hint">INSERT CARTRIDGE (.NES)</span>
-  <p class="status" id="cart-status" role="status" aria-live="polite"></p>
-  <input type="file" id="rom" accept=".nes">
-</label>
-
-<main class="console">
+<div class="tv">
   <div class="bezel">
     <div class="screen">
       <canvas id="screen" width="256" height="240"></canvas>
@@ -263,13 +304,38 @@
       <div class="noise" aria-hidden="true"></div>
     </div>
   </div>
-  <p class="brand">NES-RS<small>COLOR TV &middot; MODEL NES-001</small></p>
+  <p class="tv-brand">NES-RS<small>COLOR TV &middot; MODEL NES-001</small></p>
+  <div class="tv-controls" aria-hidden="true">
+    <div class="speaker"></div>
+    <div class="tuner">
+      <div class="knob"><i></i><small>CHANNEL</small></div>
+      <div class="knob vol"><i></i><small>VOLUME</small></div>
+    </div>
+  </div>
+</div>
+
+<label class="cart" for="rom">
+  <span class="cartridge" aria-hidden="true"></span>
+  <span class="slot" aria-hidden="true"></span>
+  <span class="hint" id="cart-hint">INSERT CARTRIDGE (.NES)</span>
+  <p class="status" id="cart-status" role="status" aria-live="polite"></p>
+  <input type="file" id="rom" accept=".nes">
+</label>
+
+<main class="console">
+  <div class="door">
+    <p class="brand">Nintendo<small>ENTERTAINMENT SYSTEM&trade;</small></p>
+    <div class="shroud" aria-hidden="true"></div>
+  </div>
   <div class="controls">
-    <div class="speaker" aria-hidden="true"></div>
     <div class="button-row">
+      <span id="led" class="led" aria-hidden="true"></span>
+      <button id="power" class="tv-btn" type="button">POWER</button>
       <button id="reset" class="tv-btn" type="button">RESET</button>
-      <button id="power" class="tv-btn power" type="button">POWER</button>
-      <div class="led-box"><span id="led" class="led"></span><small>POWER</small></div>
+    </div>
+    <div class="ports" aria-hidden="true">
+      <div class="port"><small>1</small><span class="socket"></span></div>
+      <div class="port"><small>2</small><span class="socket"></span></div>
     </div>
   </div>
 </main>
